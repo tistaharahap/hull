@@ -254,6 +254,15 @@ pub fn open_uri(uri: &str) -> Result<(), String> {
     shell_execute(uri, None)
 }
 
+/// The program that opens links: the user's default browser (None: Windows names none).
+pub fn default_browser() -> Option<String> {
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    let ok = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, windows::core::w!("https"), windows::core::w!("open"), Some(windows::core::PWSTR(buf.as_mut_ptr())), &mut len) }.is_ok();
+    let path = String::from_utf16_lossy(&buf[..buf.iter().position(|c| *c == 0).unwrap_or(0)]);
+    (ok && Path::new(&path).is_file()).then_some(path)
+}
+
 /// The user's file manager: the default handler of folders (Explorer, or RustyFiles when it is the default).
 pub fn open_file_manager() {
     if let Some(home) = known_folder(&FOLDERID_Profile) {

@@ -157,6 +157,66 @@ pub fn uri(uri: impl Into<String>) {
     start("the page", Want::default(), move || apps::open_uri(&uri));
 }
 
+/// What a key that opens something is set to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    /// An address: a site, or anything else Windows has a program for ("mailto:").
+    Address(String),
+    /// A program or a file, and what it is started with.
+    Program(String, String),
+    /// An app by its name, as the search lists it.
+    App(String),
+}
+
+/// How what the user set is read (None: nothing is set). What has a scheme is an address, what ends as a program does or
+/// is a path is a program with what follows it, and any other words are an app's name. Pure.
+pub fn reads_as(target: &str) -> Option<Kind> {
+    let t = target.trim();
+    if t.is_empty() {
+        return None;
+    }
+    // "https:", "mailto:" and "ms-settings:", but not the "C:" of a path.
+    let scheme = t.split_once(':').map(|s| s.0).filter(|s| s.len() > 1 && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)));
+    if scheme.is_some() {
+        return Some(Kind::Address(t.to_string()));
+    }
+    let low = t.to_ascii_lowercase();
+    // A path may have spaces in it: the program ends where its kind of file is named.
+    let end = [".exe", ".bat", ".cmd", ".lnk", ".msc"].iter().filter_map(|e| low.match_indices(e).map(|m| m.0 + e.len()).find(|i| low[*i..].chars().next().is_none_or(|c| c == ' '))).min();
+    Some(match end {
+        Some(i) => Kind::Program(t[..i].to_string(), t[i..].trim().to_string()),
+        None if t.contains(['\\', '/']) => Kind::Program(t.to_string(), String::new()),
+        None => Kind::App(t.to_string()),
+    })
+}
+
+/// A key for an app or a site (`config::OPENS`, by its name in the file): opens what it is set to, and says so when
+/// nothing is.
+pub fn slot(name: &str) {
+    let Some(i) = super::config::OPENS.iter().position(|o| o.toml == name) else { return };
+    let label = super::config::OPENS[i].label;
+    let set = super::config::get().opens[i].clone();
+    match reads_as(&set) {
+        Some(Kind::Address(a)) => uri(a),
+        Some(Kind::Program(p, args)) => program(p, args),
+        Some(Kind::App(app)) => start(&app.clone(), Want::default(), move || {
+            let all = apps::list_apps();
+            let low = app.to_lowercase();
+            let found = all.iter().find(|e| e.is_app && e.name.to_lowercase() == low).or_else(|| all.iter().find(|e| e.is_app && e.name.to_lowercase().starts_with(&low)));
+            match found {
+                Some(e) => apps::launch_entry(e),
+                None => Err(format!("no app is called {app}")),
+            }
+        }),
+        // The browser that opens links is the one meant.
+        None if name == "browser" => start("the browser", Want::default(), || match apps::default_browser() {
+            Some(p) => apps::run_program(&p, ""),
+            None => apps::open_uri("https://"),
+        }),
+        None => super::island::hint(super::draw::icon::KEYBOARD, format!("Nothing is set for {label}: see Hull settings, Shortcuts")),
+    }
+}
+
 fn stop() {
     OPENING.with(|o| o.borrow_mut().take());
     if let Some(h) = with_app(|a| a.taskbar.hwnd) {
@@ -229,6 +289,28 @@ mod tests {
         let said = |code: i32| format!("could not open taskmgr.exe: {}", windows::core::Error::from_hresult(windows::core::HRESULT(code)));
         assert!(refused_by_user(&said(0x800704C7u32 as i32)));
         assert!(!refused_by_user(&said(0x80070002u32 as i32)));
+    }
+
+    #[test]
+    fn what_a_key_opens_is_read_from_how_it_is_written() {
+        let program = |p: &str, a: &str| Some(Kind::Program(p.into(), a.into()));
+        assert_eq!(reads_as("https://example.com/#chat"), Some(Kind::Address("https://example.com/#chat".into())));
+        assert_eq!(reads_as("mailto:"), Some(Kind::Address("mailto:".into())));
+        assert_eq!(reads_as("ms-settings:display"), Some(Kind::Address("ms-settings:display".into())));
+        assert_eq!(reads_as("wt.exe"), program("wt.exe", ""));
+        assert_eq!(reads_as("wt.exe -p PowerShell"), program("wt.exe", "-p PowerShell"));
+        assert_eq!(reads_as(r"C:\Program Files\Alacritty\alacritty.exe --title main"), program(r"C:\Program Files\Alacritty\alacritty.exe", "--title main"));
+        assert_eq!(reads_as(r"C:\Tools\run.exe.config\go.CMD  /k dir"), program(r"C:\Tools\run.exe.config\go.CMD", "/k dir"));
+        assert_eq!(reads_as(r"notepad.exe C:\My notes\todo.txt"), program("notepad.exe", r"C:\My notes\todo.txt"));
+        assert_eq!(reads_as(r"C:\My notes\todo.txt"), program(r"C:\My notes\todo.txt", ""), "a file opens in its program");
+        assert_eq!(reads_as("Docker Desktop"), Some(Kind::App("Docker Desktop".into())));
+        assert_eq!(reads_as(" 1Password "), Some(Kind::App("1Password".into())));
+        assert_eq!(reads_as("  "), None);
+        // Everything Hull comes with is one of them.
+        for o in &crate::ui::config::OPENS {
+            assert_eq!(reads_as(o.comes).is_none(), o.comes.is_empty(), "{}", o.toml);
+            assert!(crate::ui::commands::find(&format!("open-{}", o.toml)).is_some(), "{} has a command", o.toml);
+        }
     }
 
     #[test]
