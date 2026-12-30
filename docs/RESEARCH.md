@@ -293,8 +293,9 @@ the safe assumption.
   gets a new id when Windows changes it (last with 24H2, build 26100.2605), so Hull asks it only where its desktops are
   the ones the registry lists. Elsewhere the keys do it: Ctrl+Win+Left/Right through `SendInput`, a desktop at a time
   with Windows' slide, and a window is hidden, the desktop changed and the window shown again, since a window belongs to
-  the desktop it is shown on (`sys::desktops`). After a direct switch Windows leaves the keyboard with the window left
-  behind, so Hull gives it to the front window of the new desktop, or to the desktop itself.
+  the desktop it is shown on (`sys::desktops`). A direct switch leaves the keyboard with the window left behind, unless
+  the desktop itself has it: Hull gives it that first, and Windows then hands it to the window it last saw with it on
+  the desktop it arrives at, as after its own keys. Hull only chooses the front window where Windows has not.
 - Now playing: `GlobalSystemMediaTransportControlsSessionManager` on a worker, polled once a second while the control
   centre is open.
 - One UI thread owns every window, the shell hook and the keyboard hook, and runs the message loop. Slow work (search index,
