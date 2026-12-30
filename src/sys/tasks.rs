@@ -112,6 +112,36 @@ pub fn list() -> Vec<Task> {
         .collect()
 }
 
+/// The windows that would be tasks but for being hidden by Windows (cloaked), front to back: those on another virtual
+/// desktop, and Store apps that sleep (which are on no desktop: `desktops::of` tells them apart). Without titles or
+/// programs: they are only drawn small.
+pub fn hidden() -> Vec<HWND> {
+    if crate::ui::film::on() {
+        return Vec::new();
+    }
+    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let v = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
+        v.push(hwnd);
+        BOOL(1)
+    }
+    let mut all: Vec<HWND> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut all as *mut _ as isize));
+    }
+    let me = std::process::id();
+    all.retain(|&h| unsafe {
+        if !IsWindowVisible(h).as_bool() || !is_cloaked(h) || IsIconic(h).as_bool() || util::window_pid(h) == me {
+            return false;
+        }
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        let owner = GetWindow(h, GW_OWNER).unwrap_or_default();
+        let mut rc = RECT::default();
+        let _ = GetWindowRect(h, &mut rc);
+        is_task_style(true, false, !owner.is_invalid(), ex, GetWindowTextLengthW(h) == 0, rc.right > rc.left && rc.bottom > rc.top, false)
+    });
+    all
+}
+
 /// The window in front.
 pub fn front() -> HWND {
     crate::ui::film::front().unwrap_or_else(|| unsafe { GetForegroundWindow() })

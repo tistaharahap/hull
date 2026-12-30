@@ -1478,6 +1478,15 @@ impl Surface {
         });
     }
 
+    /// The picture Windows already has, at another whole-window opacity: nothing is drawn or handed over again, so a window
+    /// as large as a screen can come and go a frame at a time.
+    pub fn fade(&mut self, alpha: f32) {
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (alpha.clamp(0.0, 1.0) * 255.0).round() as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
+        unsafe {
+            let _ = UpdateLayeredWindow(self.hwnd, None, None, None, None, None, COLORREF(0), Some(&blend), ULW_ALPHA);
+        }
+    }
+
     /// Mouse pixels to DIPs.
     pub fn dip(&self, x: i32, y: i32) -> (f32, f32) {
         (x as f32 / self.scale, y as f32 / self.scale)
