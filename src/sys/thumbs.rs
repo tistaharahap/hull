@@ -78,6 +78,106 @@ impl Drop for Thumbs {
     }
 }
 
+/// One live picture: a key of the caller's, the window it is of, where it lies in the window that shows it (pixels), the
+/// part of the source it shows (None: all of it) and how strong it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shown {
+    pub key: u64,
+    pub of: HWND,
+    pub at: RECT,
+    pub part: Option<RECT>,
+    pub strength: u8,
+}
+
+/// Live pictures in one window of ours, by a key of the caller's, so that a window can be shown more than once (large, and
+/// small on its desktop). They lie over each other in the order they are asked for, the last one on top: DWM draws them in
+/// the order they were made, so one that is to lie higher than it does is made again, with all that are to lie over it.
+#[derive(Default)]
+pub struct Stack {
+    live: Vec<(Shown, isize)>,
+    /// Those Windows gave no picture of: not asked for again each frame.
+    failed: Vec<u64>,
+}
+
+impl Stack {
+    /// Shows exactly these, each as it is asked for. Only what changed is told to Windows.
+    pub fn sync(&mut self, dest: HWND, want: &[Shown]) {
+        if crate::ui::film::on() {
+            return;
+        }
+        let want: Vec<Shown> = want.iter().filter(|w| !self.failed.contains(&w.key)).copied().collect();
+        let id = |s: &Shown| (s.key, s.of.0 as isize);
+        let stay = kept(&self.live.iter().map(|l| id(&l.0)).collect::<Vec<_>>(), &want.iter().map(id).collect::<Vec<_>>());
+        self.live.retain(|(l, t)| {
+            let keep = want[..stay].iter().any(|w| id(w) == id(l));
+            if !keep {
+                unsafe {
+                    let _ = DwmUnregisterThumbnail(*t);
+                }
+            }
+            keep
+        });
+        for w in &want {
+            let i = match self.live.iter().position(|l| l.0.key == w.key) {
+                Some(i) => i,
+                None => {
+                    let Ok(t) = (unsafe { DwmRegisterThumbnail(dest, w.of) }) else {
+                        self.failed.push(w.key);
+                        continue;
+                    };
+                    // Not yet as it is asked for: told below.
+                    self.live.push((Shown { strength: 0, at: RECT::default(), ..*w }, t));
+                    self.live.len() - 1
+                }
+            };
+            if self.live[i].0 == *w {
+                continue;
+            }
+            let p = DWM_THUMBNAIL_PROPERTIES {
+                dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY | if w.part.is_some() { DWM_TNP_RECTSOURCE } else { 0 },
+                rcDestination: w.at,
+                rcSource: w.part.unwrap_or_default(),
+                opacity: w.strength,
+                fVisible: (w.strength > 0 && w.at.right > w.at.left && w.at.bottom > w.at.top).into(),
+                fSourceClientAreaOnly: false.into(),
+            };
+            unsafe {
+                let _ = DwmUpdateThumbnailProperties(self.live[i].1, &p);
+            }
+            self.live[i].0 = *w;
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.failed.clear();
+        for (_, t) in self.live.drain(..) {
+            unsafe {
+                let _ = DwmUnregisterThumbnail(t);
+            }
+        }
+    }
+}
+
+impl Drop for Stack {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+/// How many of `want`, from the one behind all others, can stay as they are among the pictures there are (`live`, in the
+/// order they were made): they lie in the order asked for. The rest are made again, in that order, and so lie over them.
+/// Pure.
+fn kept<T: PartialEq>(live: &[T], want: &[T]) -> usize {
+    let mut at = 0;
+    for (n, w) in want.iter().enumerate() {
+        match live[at..].iter().position(|l| l == w) {
+            Some(p) => at += p + 1,
+            None => return n,
+        }
+    }
+    want.len()
+}
+
 /// `src` (w x h) scaled to fit inside `box_` and centred in it. Pure.
 pub fn fit(w: f32, h: f32, bx: f32, by: f32, bw: f32, bh: f32) -> (f32, f32, f32, f32) {
     if w <= 0.0 || h <= 0.0 {
@@ -90,6 +190,18 @@ pub fn fit(w: f32, h: f32, bx: f32, by: f32, bw: f32, bh: f32) -> (f32, f32, f32
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pictures_lie_in_the_order_asked_for() {
+        use super::kept;
+        assert_eq!(kept::<u64>(&[], &[1, 2]), 0);
+        assert_eq!(kept(&[1, 2], &[1, 2, 3]), 2, "a new one on top: the others stay");
+        assert_eq!(kept(&[1, 2], &[3, 1, 2]), 0, "a new one under them: all again");
+        assert_eq!(kept(&[1, 2, 3, 4], &[1, 2, 4, 3]), 3, "one comes to the top: it alone again");
+        assert_eq!(kept(&[1, 2, 3, 4], &[1, 4, 2, 3]), 2, "one goes down: those over it again");
+        assert_eq!(kept(&[1, 2, 3], &[1, 3]), 2, "one that went from between them");
+        assert_eq!(kept(&[1, 2, 3], &[1, 2, 5, 3]), 2, "a new one between: it and those over it");
+    }
+
     #[test]
     fn fits_and_centres() {
         assert_eq!(super::fit(200.0, 100.0, 0.0, 0.0, 100.0, 100.0), (0.0, 25.0, 100.0, 50.0));

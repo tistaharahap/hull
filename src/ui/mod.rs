@@ -677,6 +677,7 @@ fn swipe_does(c: &config::Config, n: usize, dir: sys::touchpad::Dir) -> &str {
 /// Three or four fingers went one way.
 fn on_swipe(n: usize, dir: sys::touchpad::Dir) {
     use sys::touchpad::Dir;
+    overview::by_hand();
     let c = config::get();
     let (what, undo) = (swipe_does(&c, n, dir), swipe_does(&c, n, dir.opposite()));
     HELD.with(|h| h.set(""));
@@ -730,6 +731,7 @@ pub fn fingers_landed() {
 
 /// Three or four fingers clicked (or tapped) on the trackpad: their panel opens, or closes when it was open.
 pub fn on_fingers(n: usize) {
+    overview::by_hand();
     let c = config::get();
     let what = if n == 3 { c.three_click.clone() } else { c.four_click.clone() };
     let was = AT_LANDING.with(|l| l.replace([false; 2]))[(n > 3) as usize];

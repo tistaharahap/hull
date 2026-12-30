@@ -107,11 +107,6 @@ pub fn visible_thickness() -> f32 {
     (g.gap + g.tall) * g.zoom
 }
 
-/// What is kept free along the top of the screen for a bar there.
-pub fn height() -> f32 {
-    if config::get().bar_edge == Edge::Top { thickness() } else { 34.0 }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
     Desk(usize),
@@ -512,6 +507,7 @@ pub fn desks_changed() {
     sys::desktops::seen();
     with_app(|a| a.topbar.desks_read = None);
     refresh();
+    super::overview::desks_changed();
 }
 
 /// Which tray icons Windows shows on its taskbar changed.

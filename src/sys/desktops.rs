@@ -181,11 +181,13 @@ fn jump(goal: Goal, make: bool, with: Option<HWND>) -> Result<Option<usize>, Str
         Some(hwnd) => all.put(hwnd, to)?,
         // The window in front stays behind. Left with the keyboard, its button would ask for attention, and what is typed
         // next would go to a window that is not shown. With the keyboard on the desktop itself, Windows gives it to the
-        // window that had it last where it arrives, as it does after its own Ctrl+Win+Arrow.
+        // window that had it last where it arrives, as it does after its own Ctrl+Win+Arrow. Task View is on every desktop
+        // and keeps the keyboard: it shows the desktop it arrives on.
+        None if crate::ui::overview::showing() => {}
         None => to_the_desktop(),
     }
     all.show(to)?;
-    if with.is_none() {
+    if with.is_none() && !crate::ui::overview::showing() {
         settle(all.id(to));
     }
     Ok(Some(to))
@@ -308,6 +310,65 @@ pub fn carry_to(hwnd: HWND, to: usize, make: bool) -> Result<(), String> {
         return Ok(());
     }
     if reach(Goal::To(to), make, Some(hwnd)) { Ok(()) } else { Err(format!("Windows did not go to desktop {}", to + 1)) }
+}
+
+/// Puts a window on desktop `to` (counted from 0) while the desktop shown stays (Task View, where a window is dropped on a
+/// desktop). `make`: a desktop that is not there yet is made, with the ones before it. Returns whether Hull stayed: where
+/// Explorer cannot be asked to move the window, Hull goes there with it (`carry_to`). Waits: not for the UI thread.
+pub fn send(hwnd: HWND, to: usize, make: bool) -> Result<bool, String> {
+    let sent = {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        crate::util::with_mta(|| {
+            let mut all = straight::Desks::open()?;
+            if to >= all.count() && !(make && to < MOST) {
+                return Err(format!("there is no desktop {}", to + 1));
+            }
+            all.grow(to + 1)?;
+            all.put(hwnd, to)
+        })
+    };
+    match sent {
+        Ok(()) => Ok(true),
+        Err(e) => {
+            crate::log!("desktops: Explorer did not move the window ({e}): Hull goes there with it");
+            carry_to(hwnd, to, make).map(|_| false)
+        }
+    }
+}
+
+/// Makes a desktop after the last one. Returns whether the one shown stayed: where Explorer cannot be asked, the key
+/// Windows answers makes it, and goes there. Waits: not for the UI thread.
+pub fn add() -> Result<bool, String> {
+    let n = read().0;
+    if n >= MOST {
+        return Err(format!("{MOST} desktops are the most"));
+    }
+    let made = {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        crate::util::with_mta(|| straight::Desks::open()?.grow(n + 1))
+    };
+    match made {
+        Ok(()) => Ok(true),
+        Err(e) => {
+            crate::log!("desktops: Explorer made none ({e}): Ctrl+Win+D does");
+            if reach(Goal::To(n), true, None) { Ok(false) } else { Err("Windows made no desktop".into()) }
+        }
+    }
+}
+
+/// Which desktop each of these windows is on, counted from 0 (None: on every one, on none, or Windows does not say), as
+/// the documented interface tells it.
+pub fn of(windows: &[HWND]) -> Vec<Option<usize>> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
+    let Ok(which) = (unsafe { CoCreateInstance::<_, IVirtualDesktopManager>(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER) }) else { return vec![None; windows.len()] };
+    let ids = binary(w!("VirtualDesktopIDs"));
+    windows.iter().map(|h| unsafe { which.GetWindowDesktopId(*h) }.ok().and_then(|id| index_of(&ids, &straight::bytes(&id)))).collect()
+}
+
+/// Where the desktop `id` is among `ids` (16 bytes each). Pure.
+fn index_of(ids: &[u8], id: &[u8; 16]) -> Option<usize> {
+    ids.chunks_exact(16).position(|c| c == id)
 }
 
 /// What Explorer itself says of the desktops, for `hull probe arrange`: (count, the one shown), or why it does not say.
@@ -511,6 +572,14 @@ mod tests {
         assert_eq!(position(&ids, &[3u8; 16]), (3, 2));
         assert_eq!(position(&ids, &[9u8; 16]), (3, 0));
         assert_eq!(position(&[], &[]), (1, 0));
+    }
+
+    #[test]
+    fn a_window_s_desktop_is_found_by_its_id() {
+        let ids = [[1u8; 16], [2u8; 16], [3u8; 16]].concat();
+        assert_eq!(index_of(&ids, &[2u8; 16]), Some(1));
+        assert_eq!(index_of(&ids, &[0u8; 16]), None, "a window that is on none: a Store app that sleeps");
+        assert_eq!(index_of(&[], &[1u8; 16]), None, "one desktop, never listed");
     }
 
     #[test]
