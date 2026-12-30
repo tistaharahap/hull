@@ -2468,6 +2468,7 @@ pub fn slide_end() -> bool {
 /// The pointer on any screen's bar.
 fn mouse(hwnd: HWND, msg: u32, lparam: LPARAM) -> LRESULT {
     super::autohide::stirred();
+    super::corners::moved();
     let (x, y) = util::lparam_point(lparam);
     match msg {
         WM_LBUTTONDOWN | WM_RBUTTONDOWN => {

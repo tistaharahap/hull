@@ -500,8 +500,11 @@ pub fn set_slider(c: &mut Config, key: &str, v: u32) {
     }
 }
 
-/// Where what a gesture does is kept.
+/// Where what a gesture or a corner of the screen does is kept.
 pub fn pick_mut<'a>(c: &'a mut Config, key: &str) -> &'a mut String {
+    if let Some(i) = config::SCREEN_CORNERS.iter().position(|k| k.key == key) {
+        return &mut c.screen_corners[i];
+    }
     match config::SWIPES.iter().position(|s| s.key == key) {
         Some(i) => &mut c.swipes[i],
         None if key == "three_click" => &mut c.three_click,
@@ -539,7 +542,7 @@ pub fn reset(c: &mut Config, what: What) {
             let v = field_value(&d, k);
             set_field(c, k, &v);
         }
-        k if k == "three_click" || k == "four_click" || config::SWIPES.iter().any(|s| s.key == k) => *pick_mut(c, k) = pick_value(&d, k),
+        k if k == "three_click" || k == "four_click" || config::SWIPES.iter().any(|s| s.key == k) || config::SCREEN_CORNERS.iter().any(|s| s.key == k) => *pick_mut(c, k) = pick_value(&d, k),
         "dock_delay" => (c.dock_instant, c.dock_hide_delay) = (d.dock_instant, d.dock_hide_delay),
         "bar_delay" => (c.bar_instant, c.bar_hide_delay) = (d.bar_instant, d.bar_hide_delay),
         "text_size" => c.text_size = d.text_size,
@@ -834,6 +837,14 @@ pub fn rows(page: usize, dock: bool, c: &Config, st: &State, pins: &[String]) ->
                 };
                 set(Kind::Pick, s.key, s.label, info, "trackpad touchpad gesture swipe slide")
             }));
+            v.push(Row::Head("Screen corners"));
+            v.extend(config::SCREEN_CORNERS.iter().map(|k| {
+                let info = match k.key {
+                    "corner_top_left" => "What the pointer does when it reaches this corner of a screen, at once. In the corner again, what it opened closes. Nothing happens while a mouse button is held, or on a screen that an app fills.",
+                    _ => "What the pointer does when it reaches this corner of a screen.",
+                };
+                set(Kind::Pick, k.key, k.label, info, "hot corner corners screen edge pointer mouse mission control task view")
+            }));
             let mut group = "";
             for (i, cmd) in COMMANDS.iter().enumerate() {
                 if cmd.group != group {
@@ -965,8 +976,8 @@ pub fn pretty_program(p: &str) -> String {
 mod tests {
     use super::*;
 
-    const SETTINGS: [&str; 80] = [
-        "gaps", "gap", "quick_look",
+    const SETTINGS: [&str; 84] = [
+        "gaps", "gap", "quick_look", "corner_top_left", "corner_top_right", "corner_bottom_left", "corner_bottom_right",
         "limit_emails", "dock_attention", "wallpaper_colours", "glass", "search_everywhere", "search_web", "fahrenheit", "remind", "island_timer", "island_event", "island_in-use", "island_media", "island_codes", "island_shots", "island_agents",
         "accent", "background", "foreground", "icon_color", "font", "mono_font", "text_size", "clock_24h", "corners", "reduce_motion", "dock_edge", "dock_auto_hide", "dock_delay", "dock_reserve", "dock_style", "dock_align",
         "dock_all_monitors", "dock_windows", "dock_apps", "dock_hide_minimized", "dock_shelf", "dock_shelf_keep", "dock_size", "dock_magnify", "dock_previews", "dock_preview_minimized", "start_button", "tray", "bar_edge", "bar_auto_hide", "bar_delay", "bar_reserve", "bar_style", "bar_size", "bar_all_monitors", "dnd", "note_pos",
@@ -991,6 +1002,7 @@ mod tests {
         (c.font, c.mono_font) = ("Inter".into(), "Iosevka".into());
         (c.three_click, c.four_click) = ("play".into(), "desktop".into());
         c.swipes = c.swipes.map(|_| "play".into());
+        c.screen_corners = c.screen_corners.map(|_| "play".into());
         (c.dock_magnify, c.glass) = (40, 35);
         c
     }
