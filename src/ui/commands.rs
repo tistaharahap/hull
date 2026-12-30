@@ -204,7 +204,7 @@ pub const KEY_SETS: [(&str, &str); 2] = [("windows", "Windows"), ("omarchy", "Om
 /// Omarchy's keys (its manual's hotkeys, Super being Win), for the commands that differ from Windows' own: `[]` is a
 /// command with no key there. A command that is not listed keeps the keys of its row. What Omarchy has and Hull does not
 /// (tiling, groups, the scratchpad) has no line, and what Windows itself answers (Win+L, Win+Shift+S) is left to it.
-const OMARCHY: [(&str, &[&str]); 115] = [
+const OMARCHY: [(&str, &[&str]); 112] = [
     ("search", &["Win", "Win+Space", "Win+S", "Win+R"]),
     ("commands", &["Win+Alt+Space"]),
     ("control", &["Win+Ctrl+O"]),
@@ -267,7 +267,6 @@ const OMARCHY: [(&str, &[&str]); 115] = [
     ("toggle-bar", &["Win+Shift+Space"]),
     ("calendar", &["Win+Ctrl+Alt+D", "Win+Shift+C"]),
     ("clipboard", &["Win+Ctrl+V"]),
-    ("overview", &["Win+Alt+Tab"]),
     ("files", &["Win+E", "Win+Shift+F"]),
     ("wifi-networks", &["Win+Ctrl+N"]),
     ("bluetooth-devices", &["Win+Ctrl+B"]),
@@ -278,8 +277,6 @@ const OMARCHY: [(&str, &[&str]); 115] = [
     ("snap-up", &["Win+Alt+Up"]),
     ("snap-down", &["Win+Alt+Down"]),
     ("close-window", &["Win+W", "Win+Q"]),
-    ("desktop-next", &["Win+Tab"]),
-    ("desktop-previous", &["Win+Shift+Tab"]),
     ("desktop-last", &["Win+Ctrl+Tab"]),
     ("desktop-1", &["Win+1"]),
     ("desktop-2", &["Win+2"]),
@@ -947,8 +944,11 @@ mod tests {
         assert!(bindings(&c).contains(&(one, "app-1")) && bindings(&c).contains(&(tab, "overview")));
         c.key_set = "omarchy".into();
         let b = bindings(&c);
-        assert!(b.contains(&(one, "desktop-1")) && b.contains(&(tab, "desktop-next")), "the numbers are desktops");
-        assert!(b.contains(&(parse_chord("Win+Ctrl+1").unwrap(), "app-1")) && b.contains(&(parse_chord("Win+Alt+Tab").unwrap(), "overview")), "what had them moved");
+        assert!(b.contains(&(one, "desktop-1")), "the numbers are desktops");
+        assert!(b.contains(&(tab, "overview")), "Task View keeps its key");
+        assert!(b.iter().all(|k| !["desktop-next", "desktop-previous"].contains(&k.1)), "the desktop beside this one has no key: the numbers go to any");
+        assert!(b.contains(&(parse_chord("Win+Ctrl+Tab").unwrap(), "desktop-last")));
+        assert!(b.contains(&(parse_chord("Win+Ctrl+1").unwrap(), "app-1")), "what had them moved");
         assert!(b.contains(&(parse_chord("Win+Z").unwrap(), "snap")), "what is not listed stays");
         assert!(b.contains(&(WINKEY, "search")), "a tap of Win is still the search");
         // The user's own sit on top, and what matches the set is not written down.
