@@ -789,7 +789,7 @@ pub fn rows(page: usize, dock: bool, c: &Config, st: &State, pins: &[String]) ->
                 toggle("search_everywhere", "Files on every disk", "Beside your own folders, everything Windows keeps an index of. More places are added in Windows' own settings, under Searching Windows.", "search find files drives index"),
                 seg("search_web", "Search the web with", "The last row of a search opens your browser with it. Nothing is sent before you choose it.", "search engine google duckduckgo bing brave internet"),
                 Row::Head("Clipboard"),
-                toggle("clipboard_history", "Clipboard history", "Win+V lists the texts and pictures you copied. They are saved on this PC, encrypted for your Windows account, so they are still there after a restart. What password managers mark private is skipped. Off: nothing new is kept.", "copy paste save"),
+                toggle("clipboard_history", "Clipboard history", "A list of the texts and pictures you copied, to paste again (Win+V with Windows' keys, Win+Ctrl+V with Omarchy's). They are saved on this PC, encrypted for your Windows account, so they are still there after a restart. What password managers mark private is skipped. Off: nothing new is kept.", "copy paste save"),
             ];
             if c.clipboard_history {
                 v.push(seg("clipboard_items", "Keep at most", "How many copies are kept; the oldest go first. Pinned ones stay and do not count.", "clipboard history entries limit number copies"));
@@ -802,7 +802,7 @@ pub fn rows(page: usize, dock: bool, c: &Config, st: &State, pins: &[String]) ->
                 v.push(set(Kind::Button(label), "delete_copies", "Saved copies", info, "clipboard history clear delete remove forget"));
             }
             v.push(Row::Head("Colour picker"));
-            v.push(seg("picker_format", "Preferred format", "How a colour is written beside the pointer while you pick, and how a click copies it. Win+Shift+C starts picking.", "color picker dropper eyedropper hex rgb rgba oklch hsl copy"));
+            v.push(seg("picker_format", "Preferred format", "How a colour is written beside the pointer while you pick, and how a click copies it. Win+Shift+C starts picking with Windows' keys, Win+Print with Omarchy's.", "color picker dropper eyedropper hex rgb rgba oklch hsl copy"));
             v.push(seg("picker_left", "Left click", "On the colour you want. Copy: it is on the clipboard in the preferred format, and nothing opens. Show all: a small window with every format. Enter and Space do the same. With Shift held, the colour is kept and you go on picking; the next click is for all of them.", "color picker dropper click copy window format"));
             v.push(seg("picker_right", "Right click", "On the colour you want. Show all: a small window with every format, to copy any of them. Esc always cancels.", "color picker dropper click window format"));
             v.push(Row::Head("Windows"));
