@@ -1,10 +1,13 @@
 //! Virtual desktops: how many there are and which one is shown (read from Explorer's registry key), moving between
-//! them (the same Ctrl+Win+Left/Right Windows answers; Hull's keyboard layer lets injected keys through), and taking a
-//! window along to another one.
+//! them, and taking a window along to another one.
 //!
 //! The documented interface (`IVirtualDesktopManager`) only says which desktop a window is on; the count and the current one
 //! are kept by Explorer under `HKCU\...\Explorer\VirtualDesktops` as GUID lists, which every Windows 10 and 11 build writes.
 //! Without Explorer (Shell mode) there are no virtual desktops: the switcher then shows one.
+//!
+//! Going to a desktop is asked of Explorer itself (`straight`): one step to any desktop, with no slide and none of the
+//! desktops between shown. That interface is undocumented, so where it does not answer the keys Windows answers do the
+//! work instead (Ctrl+Win+Left/Right, a desktop at a time; Hull's keyboard layer lets injected keys through).
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
@@ -47,10 +50,12 @@ pub fn position(ids: &[u8], cur: &[u8]) -> (usize, usize) {
     (n, i)
 }
 
-/// Moves `delta` desktops to the right (negative: left), on a worker.
+/// Moves `delta` desktops to the right (negative: left), on a worker. Past the first or the last one it stays there.
 pub fn switch(delta: i32) {
     if delta != 0 {
-        std::thread::spawn(move || steps(delta));
+        worker(move || {
+            reach(Goal::By(delta), false, None);
+        });
     }
 }
 
@@ -59,7 +64,15 @@ pub const MOST: usize = 10;
 
 /// Goes to desktop `to` (counted from 0), on a worker. One that is not there yet is made, with the ones before it.
 pub fn go(to: usize) {
-    std::thread::spawn(move || reach(to, true));
+    worker(move || {
+        reach(Goal::To(to), true, None);
+    });
+}
+
+/// Goes to desktop `to` (counted from 0) and returns whether it is shown. `make`: one that is not there yet is made.
+/// Waits: not for the UI thread.
+pub fn go_now(to: usize, make: bool) -> bool {
+    reach(Goal::To(to), make, None)
 }
 
 /// Goes back to the desktop that was shown before this one, on a worker. Returns false when there was none.
@@ -67,11 +80,18 @@ pub fn back() -> bool {
     let (n, at) = read();
     match last(n, at) {
         Some(to) => {
-            std::thread::spawn(move || reach(to, false));
+            worker(move || {
+                reach(Goal::To(to), false, None);
+            });
             true
         }
         None => false,
     }
+}
+
+/// Changing desktop waits for Windows: on a thread of its own.
+fn worker(f: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(f);
 }
 
 /// The desktop shown now and the one before it, as they were last seen (`usize::MAX`: not yet).
@@ -108,8 +128,93 @@ pub fn route(n: usize, at: usize, to: usize) -> (usize, i32) {
     if to >= n { (to + 1 - n, 0) } else { (0, to as i32 - at as i32) }
 }
 
-/// Goes to desktop `to`. `make`: the ones missing are made first. Returns whether it is shown. Waits: not for the UI thread.
-fn reach(to: usize, make: bool) -> bool {
+/// Where to go: a desktop counted from 0, or so many to the right (negative: left).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Goal {
+    To(usize),
+    By(i32),
+}
+
+/// The desktop a goal names, from `at` of `n`: never past what the keys can name, and by steps never past either end. Pure.
+fn aim(goal: Goal, n: usize, at: usize) -> usize {
+    match goal {
+        Goal::To(to) => to.min(MOST - 1),
+        Goal::By(delta) => (at as i64 + delta as i64).clamp(0, n.max(1) as i64 - 1) as usize,
+    }
+}
+
+/// One change of desktop at a time: a second key waits for the first, and goes on from where that one arrived.
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Goes to a desktop. `make`: the ones missing are made first. `with`: this window comes along. Returns whether the
+/// desktop is shown. Waits: not for the UI thread.
+fn reach(goal: Goal, make: bool, with: Option<HWND>) -> bool {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    // The caller may have COM already, in either mode.
+    match crate::util::with_mta(|| jump(goal, make, with)) {
+        Ok(Some(to)) => return wait_until(1500, || read().1 == to),
+        Ok(None) => return false,
+        Err(e) => crate::log!("desktops: Explorer was not asked ({e}): the keys go there"),
+    }
+    let (n, at) = read();
+    let to = aim(goal, n, at);
+    match with {
+        Some(hwnd) => held(hwnd, || walk(to, make)),
+        None => walk(to, make),
+    }
+}
+
+/// Asks Explorer for the desktop, in one step. Returns the one that is shown now (None: there is no such desktop, and
+/// none was to be made). After an error the keys can still go on from wherever this got to.
+fn jump(goal: Goal, make: bool, with: Option<HWND>) -> Result<Option<usize>, String> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetShellWindow, SetForegroundWindow};
+    let mut all = straight::Desks::open()?;
+    let (n, at) = (all.count(), all.shown()?);
+    let to = aim(goal, n, at);
+    if to >= n && !make {
+        return Ok(None);
+    }
+    all.grow(to + 1)?;
+    if to == at {
+        return Ok(Some(to));
+    }
+    match with {
+        Some(hwnd) => all.put(hwnd, to)?,
+        // The window in front stays behind. Left with the keyboard, its button would ask for attention, and what is typed
+        // next would go to a window that is not shown.
+        None => unsafe {
+            let _ = SetForegroundWindow(GetShellWindow());
+        },
+    }
+    all.show(to)?;
+    if with.is_none() {
+        let on = all.id(to);
+        // Its windows are shown a moment after the desktop is.
+        let mut front = None;
+        wait_until(400, || {
+            front = foremost(on);
+            front.is_some()
+        });
+        if let Some(h) = front {
+            crate::sys::tasks::activate(h);
+        }
+    }
+    Ok(Some(to))
+}
+
+/// The window to have the keyboard on the desktop `on`: the one in front there that is not minimized.
+fn foremost(on: windows::core::GUID) -> Option<HWND> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
+    let which: IVirtualDesktopManager = unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    crate::sys::tasks::list().into_iter().filter(|t| !t.minimized).map(|t| t.hwnd).find(|&h| {
+        // What only just left with the desktop before may not be hidden yet: each window is asked where it is.
+        unsafe { which.GetWindowDesktopId(h) }.is_ok_and(|id| id == on || straight::EVERYWHERE.contains(&id))
+    })
+}
+
+/// Goes to desktop `to` by the keys Windows answers. `make`: the ones missing are made first. Returns whether it is shown.
+fn walk(to: usize, make: bool) -> bool {
     use crate::sys::keys::{CTRL, WIN, send};
     let (n, at) = read();
     let (new, by) = route(n, at, to);
@@ -139,8 +244,22 @@ fn steps(delta: i32) {
     }
 }
 
+/// A window belongs to the desktop it is shown on: it is hidden while `go` changes the desktop, and shown again, which
+/// takes it along where Explorer cannot be asked to move it (tried on Windows 11 26300, over one and two desktops).
+fn held(hwnd: HWND, go: impl FnOnce() -> bool) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, SW_HIDE, SW_SHOW, ShowWindowAsync};
+    unsafe {
+        let _ = ShowWindowAsync(hwnd, SW_HIDE);
+        let hidden = wait_until(500, || !IsWindowVisible(hwnd).as_bool());
+        let there = hidden && go();
+        // Whatever happened, it comes back. Behind a hide its app has yet to answer too, which is then undone.
+        let _ = ShowWindowAsync(hwnd, SW_SHOW);
+        there
+    }
+}
+
 /// Asks `f` until it says yes, for at most `ms`.
-fn wait_until(ms: u64, f: impl Fn() -> bool) -> bool {
+fn wait_until(ms: u64, mut f: impl FnMut() -> bool) -> bool {
     let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
     while std::time::Instant::now() < end {
         if f() {
@@ -151,19 +270,18 @@ fn wait_until(ms: u64, f: impl Fn() -> bool) -> bool {
     f()
 }
 
-/// Takes a window along to desktop `to` (counted from 0), and goes there with it. Waits: not for the UI thread.
+/// Takes a window along to desktop `to` (counted from 0), and goes there with it. Waits: not for the UI
+/// thread.
 ///
-/// The documented `IVirtualDesktopManager::MoveWindowToDesktop` only moves the caller's own windows, and the interface
-/// that moves any window is undocumented and changes with each Windows release. What holds everywhere: a window belongs
-/// to the desktop it is shown on. So it is hidden, the desktop is changed, and it is shown again (tried on Windows 11
-/// 26300, over one and two desktops).
+/// The documented `IVirtualDesktopManager::MoveWindowToDesktop` only moves the caller's own windows. Explorer's own
+/// interface moves any (`straight`); where that does not answer, the window is hidden, the desktop is changed, and it is
+/// shown again (`held`).
 pub fn carry(hwnd: HWND, to: usize) -> Result<(), String> {
     carry_to(hwnd, to, false)
 }
 
 /// The same. `make`: a desktop that is not there yet is made, with the ones before it.
 pub fn carry_to(hwnd: HWND, to: usize, make: bool) -> Result<(), String> {
-    use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, SW_HIDE, SW_SHOW, ShowWindowAsync};
     let (n, at) = read();
     if to >= n && !(make && to < MOST) {
         return Err(format!("There is no desktop {}", to + 1));
@@ -171,19 +289,196 @@ pub fn carry_to(hwnd: HWND, to: usize, make: bool) -> Result<(), String> {
     if to == at {
         return Ok(());
     }
-    unsafe {
-        let _ = ShowWindowAsync(hwnd, SW_HIDE);
-        let hidden = wait_until(500, || !IsWindowVisible(hwnd).as_bool());
-        if hidden {
-            reach(to, make);
+    if reach(Goal::To(to), make, Some(hwnd)) { Ok(()) } else { Err(format!("Windows did not go to desktop {}", to + 1)) }
+}
+
+/// What Explorer itself says of the desktops, for `hull probe arrange`: (count, the one shown), or why it does not say.
+pub fn asked() -> Result<(usize, usize), String> {
+    crate::util::with_mta(|| {
+        let all = straight::Desks::open()?;
+        Ok((all.count(), all.shown()?))
+    })
+}
+
+/// Removes the last desktop, which must not be the one shown (the selftest, after making one). Its windows would go to
+/// the one before it.
+pub fn unmake_last() -> Result<(), String> {
+    crate::util::with_mta(|| straight::Desks::open()?.drop_last())
+}
+
+/// Explorer's own desktops: the interface Task View uses, which shows any desktop in one step without the slide, and
+/// moves any window to one. It is undocumented. Windows gives it a new id when it changes (last with 24H2, build
+/// 26100.2605; 25H2 and build 26300 have the same), so an older or a newer Windows simply does not answer; and it is only
+/// trusted where its desktops are the ones the registry lists, in that order. Laid out as MScholtes/VirtualDesktop and
+/// Ciantic/VirtualDesktopAccessor have it.
+mod straight {
+    use std::ffi::c_void;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CLSCTX_LOCAL_SERVER, CoCreateInstance, IServiceProvider};
+    use windows::Win32::UI::Shell::Common::IObjectArray;
+    use windows::core::{GUID, HRESULT, IUnknown, Interface, w};
+
+    const SHELL: GUID = GUID::from_u128(0xc2f03a33_21f5_47fa_b4bb_156362a2f239);
+    const MANAGER: GUID = GUID::from_u128(0xc5e0cdca_7b6e_41b2_9fc4_d93975cc467b);
+
+    /// What `IVirtualDesktopManager::GetWindowDesktopId` says of a window that is on every desktop: its app is pinned,
+    /// or it is itself.
+    pub const EVERYWHERE: [GUID; 2] = [GUID::from_u128(0xbb64d5b7_4de3_4ab2_a87c_db7601aea7dc), GUID::from_u128(0xc2ddea68_66f2_4cf9_8264_1bfd00fbbbac)];
+
+    #[windows::core::interface("3f07f4be-b107-441a-af0f-39d82529072c")]
+    unsafe trait IVirtualDesktop: IUnknown {
+        unsafe fn is_view_visible(&self, view: *mut c_void, visible: *mut i32) -> HRESULT;
+        unsafe fn id(&self, id: *mut GUID) -> HRESULT;
+    }
+
+    /// Only as far as Hull calls it: the order is the interface. A parameter that is an object is its plain pointer,
+    /// lent for the call.
+    #[windows::core::interface("53f5ca0b-158f-4124-900c-057158060b27")]
+    unsafe trait IVirtualDesktopManagerInternal: IUnknown {
+        unsafe fn count(&self, n: *mut u32) -> HRESULT;
+        unsafe fn move_view(&self, view: *mut c_void, desktop: *mut c_void) -> HRESULT;
+        unsafe fn can_move_view(&self, view: *mut c_void, can: *mut i32) -> HRESULT;
+        unsafe fn current(&self, desktop: *mut Option<IVirtualDesktop>) -> HRESULT;
+        unsafe fn all(&self, desktops: *mut Option<IObjectArray>) -> HRESULT;
+        unsafe fn adjacent(&self, from: *mut c_void, direction: u32, desktop: *mut Option<IVirtualDesktop>) -> HRESULT;
+        /// Without the slide. The one with it comes much later in the interface.
+        unsafe fn switch(&self, desktop: *mut c_void) -> HRESULT;
+        unsafe fn switch_with_front_view(&self, desktop: *mut c_void) -> HRESULT;
+        /// After the last one. It is not shown.
+        unsafe fn create(&self, desktop: *mut Option<IVirtualDesktop>) -> HRESULT;
+        unsafe fn move_to(&self, desktop: *mut c_void, index: u32) -> HRESULT;
+        /// What is on it goes to `fallback`.
+        unsafe fn remove(&self, desktop: *mut c_void, fallback: *mut c_void) -> HRESULT;
+    }
+
+    /// A view is what Explorer keeps for a window. Its service has the interface's own id.
+    #[windows::core::interface("1841c6d7-4f9d-42c0-af41-8747538f10e5")]
+    unsafe trait IApplicationViewCollection: IUnknown {
+        unsafe fn views(&self, all: *mut Option<IObjectArray>) -> HRESULT;
+        unsafe fn views_by_z_order(&self, all: *mut Option<IObjectArray>) -> HRESULT;
+        unsafe fn views_of_app(&self, id: windows::core::PCWSTR, all: *mut Option<IObjectArray>) -> HRESULT;
+        unsafe fn view_of(&self, hwnd: HWND, view: *mut Option<IUnknown>) -> HRESULT;
+    }
+
+    fn said(e: windows::core::Error) -> String {
+        format!("{:#010x}", e.code().0)
+    }
+
+    /// A GUID as the registry keeps it. Pure.
+    pub fn bytes(g: &GUID) -> [u8; 16] {
+        let mut b = [0u8; 16];
+        b[..4].copy_from_slice(&g.data1.to_le_bytes());
+        b[4..6].copy_from_slice(&g.data2.to_le_bytes());
+        b[6..8].copy_from_slice(&g.data3.to_le_bytes());
+        b[8..].copy_from_slice(&g.data4);
+        b
+    }
+
+    /// Whether Explorer's desktops (`mine`) are the ones the registry lists (`ids`, 16 bytes each), in that order. A
+    /// Windows that never had a second desktop may list none. Pure.
+    pub fn agree(mine: &[[u8; 16]], ids: &[u8]) -> bool {
+        (ids.is_empty() && mine.len() == 1) || (!mine.is_empty() && mine.concat() == ids)
+    }
+
+    /// Explorer's desktops, in their order.
+    pub struct Desks {
+        shell: IServiceProvider,
+        manager: IVirtualDesktopManagerInternal,
+        all: Vec<(IVirtualDesktop, GUID)>,
+    }
+
+    impl Desks {
+        /// COM must be ready on this thread.
+        pub fn open() -> Result<Self, String> {
+            unsafe {
+                let shell: IServiceProvider = CoCreateInstance(&SHELL, None, CLSCTX_LOCAL_SERVER).map_err(said)?;
+                let manager: IVirtualDesktopManagerInternal = shell.QueryService(&MANAGER).map_err(said)?;
+                let mut list = None;
+                manager.all(&mut list).ok().map_err(said)?;
+                let list = list.ok_or("it lists no desktops")?;
+                let mut all = Vec::new();
+                for i in 0..list.GetCount().map_err(said)? {
+                    all.push(known(list.GetAt::<IVirtualDesktop>(i).map_err(said)?)?);
+                }
+                let mine: Vec<[u8; 16]> = all.iter().map(|d| bytes(&d.1)).collect();
+                if !agree(&mine, &super::binary(w!("VirtualDesktopIDs"))) {
+                    return Err("its desktops are not the ones the registry lists".into());
+                }
+                Ok(Desks { shell, manager, all })
+            }
         }
-        // Whatever happened, it comes back. Behind a hide its app has yet to answer too, which is then undone.
-        let _ = ShowWindowAsync(hwnd, SW_SHOW);
-        if !hidden {
-            return Err("That window does not answer".into());
+
+        pub fn count(&self) -> usize {
+            self.all.len()
+        }
+
+        pub fn id(&self, i: usize) -> GUID {
+            self.all[i].1
+        }
+
+        /// The one that is shown.
+        pub fn shown(&self) -> Result<usize, String> {
+            unsafe {
+                let mut now = None;
+                self.manager.current(&mut now).ok().map_err(said)?;
+                let now = known(now.ok_or("it shows no desktop")?)?.1;
+                self.all.iter().position(|d| d.1 == now).ok_or_else(|| "the desktop shown is not in its list".into())
+            }
+        }
+
+        /// Makes desktops after the last one until there are `n`. None of them is shown.
+        pub fn grow(&mut self, n: usize) -> Result<(), String> {
+            while self.all.len() < n.min(super::MOST) {
+                unsafe {
+                    let mut new = None;
+                    self.manager.create(&mut new).ok().map_err(said)?;
+                    self.all.push(known(new.ok_or("it made no desktop")?)?);
+                }
+            }
+            Ok(())
+        }
+
+        /// Removes the last one, unless it is shown or the only one.
+        pub fn drop_last(&mut self) -> Result<(), String> {
+            let n = self.all.len();
+            if n < 2 || self.shown()? == n - 1 {
+                return Err("the last desktop is the one shown".into());
+            }
+            unsafe { self.manager.remove(self.all[n - 1].0.as_raw(), self.all[n - 2].0.as_raw()).ok().map_err(said)? };
+            self.all.pop();
+            Ok(())
+        }
+
+        /// Shows desktop `i`, at once.
+        pub fn show(&self, i: usize) -> Result<(), String> {
+            let to = self.all.get(i).ok_or("there is no such desktop")?;
+            unsafe { self.manager.switch(to.0.as_raw()).ok().map_err(said) }
+        }
+
+        /// Puts a window on desktop `i`. It is not gone to.
+        pub fn put(&self, hwnd: HWND, i: usize) -> Result<(), String> {
+            let to = self.all.get(i).ok_or("there is no such desktop")?;
+            unsafe {
+                let views: IApplicationViewCollection = self.shell.QueryService(&IApplicationViewCollection::IID).map_err(said)?;
+                let mut view = None;
+                views.view_of(hwnd, &mut view).ok().map_err(said)?;
+                let view = view.ok_or("it knows no such window")?;
+                let mut can = 0;
+                self.manager.can_move_view(view.as_raw(), &mut can).ok().map_err(said)?;
+                if can == 0 {
+                    return Err("it does not move that window".into());
+                }
+                self.manager.move_view(view.as_raw(), to.0.as_raw()).ok().map_err(said)
+            }
         }
     }
-    if read().1 == to { Ok(()) } else { Err(format!("Windows did not go to desktop {}", to + 1)) }
+
+    /// A desktop with its id.
+    unsafe fn known(d: IVirtualDesktop) -> Result<(IVirtualDesktop, GUID), String> {
+        let mut id = GUID::zeroed();
+        unsafe { d.id(&mut id) }.ok().map_err(said)?;
+        Ok((d, id))
+    }
 }
 
 #[cfg(test)]
@@ -210,6 +505,33 @@ mod tests {
         assert_eq!(route(3, 0, 4), (2, 0));
         // Never more than the keys can name.
         assert_eq!(route(1, 0, 40), (MOST - 1, 0));
+    }
+
+    #[test]
+    fn a_goal_stays_among_the_desktops() {
+        assert_eq!(aim(Goal::To(2), 3, 0), 2);
+        assert_eq!(aim(Goal::To(40), 3, 0), MOST - 1, "never more than the keys can name");
+        assert_eq!(aim(Goal::By(1), 3, 1), 2);
+        assert_eq!(aim(Goal::By(1), 3, 2), 2, "past the last one");
+        assert_eq!(aim(Goal::By(-1), 3, 0), 0, "before the first one");
+        assert_eq!(aim(Goal::By(-2), 3, 2), 0);
+        assert_eq!(aim(Goal::By(i32::MIN), 1, 0), 0);
+    }
+
+    #[test]
+    fn explorer_and_the_registry_agree() {
+        use straight::{agree, bytes};
+        // As the registry keeps one: the first three parts the other way about.
+        let id = windows::core::GUID::from_u128(0x00112233_4455_6677_8899_aabbccddeeff);
+        let kept = [0x33, 0x22, 0x11, 0x00, 0x55, 0x44, 0x77, 0x66, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff];
+        assert_eq!(bytes(&id), kept);
+        let (a, b) = ([1u8; 16], [2u8; 16]);
+        assert!(agree(&[a, b], &[a, b].concat()));
+        assert!(!agree(&[a, b], &[b, a].concat()), "another order");
+        assert!(!agree(&[a, b], &a), "one more than listed");
+        assert!(agree(&[a], &[]), "one desktop, never listed");
+        assert!(!agree(&[a, b], &[]));
+        assert!(!agree(&[], &[]));
     }
 
     #[test]

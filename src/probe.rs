@@ -14,6 +14,10 @@ pub fn run(part: &str, args: &[String]) {
                 println!("  {l}");
             }
             println!("desktops: {:?} (how many, which one is shown, counted from 0)", sys::desktops::read());
+            match sys::desktops::asked() {
+                Ok(d) => println!("Explorer itself says {d:?}: a desktop is gone to in one step, without the slide"),
+                Err(e) => println!("Explorer itself does not say ({e}): a desktop is gone to by Ctrl+Win+arrows, one at a time"),
+            }
         }
         "selected" => {
             // Names are the user's: only how many files are selected, and how each ends.
