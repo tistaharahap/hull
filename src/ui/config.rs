@@ -174,6 +174,8 @@ pub struct Config {
     pub gaps: bool,
     /// How wide it is, in pixels at 100% (0 to 64).
     pub gap: u32,
+    /// Space on a file in File Explorer shows it.
+    pub quick_look: bool,
     // [keys]
     /// The key set the commands' shortcuts come from: see `commands::KEY_SETS`.
     pub key_set: String,
@@ -660,6 +662,7 @@ impl Default for Config {
             opens: OPENS.map(|o| o.comes.into()),
             gaps: false,
             gap: 8,
+            quick_look: true,
             key_set: "windows".into(),
             keys: Vec::new(),
             keep_awake: false,
@@ -764,6 +767,7 @@ pub fn reset_page(c: &mut Config, page: &str) -> bool {
             c.picker_right = d.picker_right;
             c.gaps = d.gaps;
             c.gap = d.gap;
+            c.quick_look = d.quick_look;
         }
         "shortcuts" => {
             c.keys = d.keys;
@@ -1001,6 +1005,7 @@ impl Config {
         }
         o += "\n[windows]\n";
         o += &format!("gaps = {}   # a gap around the windows Hull snaps, and between them\ngap = {}   # how wide, in pixels at 100%: 0 to 64\n", b(self.gaps), self.gap);
+        o += &format!("quick_look = {}   # Space on a file in File Explorer shows it; Space or Esc puts it away\n", b(self.quick_look));
         o += &format!("\n[keys]\nset = {}   # the keys commands come with: {}\n", q(&self.key_set), super::commands::KEY_SETS.map(|s| s.0).join(", "));
         o += "# Only what differs from that set: command = [\"Win+Shift+C\", ...], [] for none. `hull keys` lists the commands.\n";
         for (id, k) in &self.keys {
@@ -1128,6 +1133,7 @@ impl Config {
                     }
                 }
                 ("windows", "gaps") => c.gaps = flag(),
+                ("windows", "quick_look") => c.quick_look = flag(),
                 ("windows", "gap") => c.gap = v.parse::<u32>().unwrap_or(c.gap).min(64),
                 ("keys", "set") if super::commands::KEY_SETS.iter().any(|x| x.0 == s) => c.key_set = s,
                 ("keys", id) if super::commands::find(id).is_some() => {
@@ -1545,6 +1551,7 @@ mod tests {
         c.keys = vec![("calendar".into(), vec!["Win+Shift+C".into()]), ("search".into(), vec![])];
         c.key_set = "omarchy".into();
         (c.gaps, c.gap) = (true, 12);
+        c.quick_look = false;
         c.opens[0] = r"C:\Program Files\Alacritty\alacritty.exe --title main".into();
         c.opens[9] = "https://example.com/#chat".into();
         (c.glass, c.wallpaper_colours, c.dock_attention) = (45, true, false);

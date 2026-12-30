@@ -57,6 +57,7 @@ pub mod traysync;
 pub mod warm;
 pub mod welcome;
 pub mod quick;
+pub mod quicklook;
 pub mod remote;
 pub mod quick_view;
 pub mod settings;
@@ -189,6 +190,7 @@ pub struct App {
     pub ghost: ghost::Ghost,
     pub tips: tips::Tips,
     pub welcome: welcome::Welcome,
+    pub quicklook: quicklook::QuickLook,
     /// Most recently activated windows first (from the shell hook).
     pub settings: settings::Settings,
     pub dock_reveal: autohide::Reveal,
@@ -298,6 +300,7 @@ pub fn run(opts: Options) {
         ghost: ghost::Ghost::create(),
         tips: tips::Tips::create(),
         welcome: welcome::Welcome::create(),
+        quicklook: quicklook::QuickLook::create(),
         settings: settings::Settings::create(),
         dock_reveal: autohide::Reveal::new(),
         bar_reveal: autohide::Reveal::new(),
@@ -354,7 +357,7 @@ pub fn run(opts: Options) {
         sys::shell_hide::hide_osd(true);
     }
     if opts.alt_tab || opts.win_keys || opts.keys_dry_run || media_keys {
-        let cfg = sys::keys::Config { alt_tab: opts.alt_tab || opts.keys_dry_run, win_keys: opts.win_keys || opts.keys_dry_run, media_keys };
+        let cfg = sys::keys::Config { alt_tab: opts.alt_tab || opts.keys_dry_run, win_keys: opts.win_keys || opts.keys_dry_run, media_keys, ..Default::default() };
         if let Err(e) = sys::keys::install(tb_hwnd, WM_HULL_KEY, cfg, opts.keys_dry_run) {
             crate::log!("keyboard layer failed: {e}");
         }
@@ -583,7 +586,7 @@ pub fn on_key(kind: usize, value: isize) {
     let Some(out) = sys::keys::Out::decode(kind, value) else { return };
     use sys::keys::Out;
     // What is typed is nobody's business, not even the log's.
-    if !matches!(out, Out::SwitchType(_)) {
+    if !matches!(out, Out::SwitchType(_) | Out::LookMoved) {
         crate::log!("keys: {:?}", out);
     }
     match out {
@@ -597,6 +600,7 @@ pub fn on_key(kind: usize, value: isize) {
         Out::Chord(c) => on_chord(c),
         Out::Recorded(c) => settings::recorded(c),
         Out::Media(vk) => on_media_key(vk),
+        Out::Look | Out::LookAway | Out::LookMoved => quicklook::key(out),
     }
 }
 
@@ -1108,6 +1112,7 @@ pub fn apply_config(c: &config::Config, first: bool) {
     quick::apply_state(c);
     sys::keys::set_chords(&commands::bindings(c).iter().map(|b| b.0).collect::<Vec<_>>());
     sys::snap::set_gap(if c.gaps { c.gap as i32 } else { 0 });
+    sys::keys::set_quick_look(c.quick_look);
     apply_trackpad(c);
     // Pinned apps (their logos), and Do not disturb as the settings say.
     taskbar::pins_changed();

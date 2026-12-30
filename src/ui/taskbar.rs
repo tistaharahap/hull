@@ -1703,6 +1703,7 @@ fn on_shell_hook(code: usize, lparam: LPARAM) {
             });
             super::topbar::refresh();
             super::fullscreen_check();
+            super::quicklook::front_changed();
             // The window in front may have been minimized, or come back: its tile goes or returns now, not at the next
             // fallback refresh.
             if super::config::get().dock_hide_minimized {

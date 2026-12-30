@@ -15,6 +15,17 @@ pub fn run(part: &str, args: &[String]) {
             }
             println!("desktops: {:?} (how many, which one is shown, counted from 0)", sys::desktops::read());
         }
+        "selected" => {
+            // Names are the user's: only how many files are selected, and how each ends.
+            let all = sys::selected::explorers();
+            println!("File Explorer windows: {}", all.len());
+            for h in all {
+                let files = sys::selected::files(h);
+                let ends: Vec<&str> = files.iter().map(|f| util::file_name(f).rsplit_once('.').map_or("", |e| e.1)).collect();
+                println!("  {:?}: {} selected, ending in {:?}", h.0, files.len(), ends);
+            }
+            println!("the keyboard is on a list of files now: {} ({})", sys::selected::list_has_keyboard(), sys::selected::keyboard_on());
+        }
         "apps" => apps(args),
         "files" => files(),
         "search" => search(args),
@@ -44,7 +55,7 @@ pub fn run(part: &str, args: &[String]) {
             apps(&["10".to_string()]);
         }
         _ => {
-            eprintln!("unknown part '{part}'. Parts: mode tasks arrange apps files search audio brightness status notify startup taskbars tray update all");
+            eprintln!("unknown part '{part}'. Parts: mode tasks arrange selected apps files search audio brightness status notify startup taskbars tray update all");
         }
     })
 }

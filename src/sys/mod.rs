@@ -30,6 +30,7 @@ pub mod picture;
 pub mod plans;
 pub mod power;
 pub mod rollback;
+pub mod selected;
 pub mod shell_hide;
 pub mod eject;
 pub mod ocr;
