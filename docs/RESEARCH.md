@@ -287,11 +287,14 @@ the safe assumption.
   timer on the main window that redraws only the windows still moving, then stops. `SPI_GETCLIENTAREAANIMATION` off
   makes every duration zero.
 - Virtual desktops: count and current one from `HKCU\...\Explorer\VirtualDesktops` (`VirtualDesktopIDs`,
-  `CurrentVirtualDesktop`); moving is Ctrl+Win+Left/Right through `SendInput`, which Hull's keyboard layer lets through.
-  Taking a window to another desktop: `IVirtualDesktopManager::MoveWindowToDesktop` only moves the caller's own windows,
-  and the interface that moves any (`IVirtualDesktopManagerInternal`) is undocumented and changes with each Windows
-  release. A window belongs to the desktop it is shown on, so Hull hides it, changes the desktop and shows it again
-  (`sys::desktops::carry`).
+  `CurrentVirtualDesktop`). Going to one is asked of Explorer's own `IVirtualDesktopManagerInternal::SwitchDesktop`, which
+  shows any desktop in one step and without the slide; `MoveViewToDesktop` takes a window along (the documented
+  `IVirtualDesktopManager::MoveWindowToDesktop` only moves the caller's own windows). That interface is undocumented and
+  gets a new id when Windows changes it (last with 24H2, build 26100.2605), so Hull asks it only where its desktops are
+  the ones the registry lists. Elsewhere the keys do it: Ctrl+Win+Left/Right through `SendInput`, a desktop at a time
+  with Windows' slide, and a window is hidden, the desktop changed and the window shown again, since a window belongs to
+  the desktop it is shown on (`sys::desktops`). After a direct switch Windows leaves the keyboard with the window left
+  behind, so Hull gives it to the front window of the new desktop, or to the desktop itself.
 - Now playing: `GlobalSystemMediaTransportControlsSessionManager` on a worker, polled once a second while the control
   centre is open.
 - One UI thread owns every window, the shell hook and the keyboard hook, and runs the message loop. Slow work (search index,
