@@ -1854,6 +1854,8 @@ fn desktops() {
         });
         let came = sys::desktops::go_now(at, false);
         let again = wait_until(1500, || unsafe { GetForegroundWindow() } == h);
+        let with = unsafe { GetForegroundWindow() };
+        println!("the test window is {:?}; the keyboard is with {:?} ({}, {}), cloaked {}", h.0, with.0, exe_of(with), util::class_name(with), sys::tasks::is_cloaked(with));
         check(
             "a desktop is gone to, and the keyboard with it",
             ready && went && let_go && came && again,

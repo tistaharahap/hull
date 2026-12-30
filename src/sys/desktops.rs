@@ -167,7 +167,6 @@ fn reach(goal: Goal, make: bool, with: Option<HWND>) -> bool {
 /// Asks Explorer for the desktop, in one step. Returns the one that is shown now (None: there is no such desktop, and
 /// none was to be made). After an error the keys can still go on from wherever this got to.
 fn jump(goal: Goal, make: bool, with: Option<HWND>) -> Result<Option<usize>, String> {
-    use windows::Win32::UI::WindowsAndMessaging::{GetShellWindow, SetForegroundWindow};
     let mut all = straight::Desks::open()?;
     let (n, at) = (all.count(), all.shown()?);
     let to = aim(goal, n, at);
@@ -181,36 +180,55 @@ fn jump(goal: Goal, make: bool, with: Option<HWND>) -> Result<Option<usize>, Str
     match with {
         Some(hwnd) => all.put(hwnd, to)?,
         // The window in front stays behind. Left with the keyboard, its button would ask for attention, and what is typed
-        // next would go to a window that is not shown.
-        None => unsafe {
-            let _ = SetForegroundWindow(GetShellWindow());
-        },
+        // next would go to a window that is not shown. With the keyboard on the desktop itself, Windows gives it to the
+        // window that had it last where it arrives, as it does after its own Ctrl+Win+Arrow.
+        None => to_the_desktop(),
     }
     all.show(to)?;
     if with.is_none() {
-        let on = all.id(to);
-        // Its windows are shown a moment after the desktop is.
-        let mut front = None;
-        wait_until(400, || {
-            front = foremost(on);
-            front.is_some()
-        });
-        if let Some(h) = front {
-            crate::sys::tasks::activate(h);
-        }
+        settle(all.id(to));
     }
     Ok(Some(to))
 }
 
-/// The window to have the keyboard on the desktop `on`: the one in front there that is not minimized.
-fn foremost(on: windows::core::GUID) -> Option<HWND> {
+/// The keyboard goes to the desktop itself (the shell's window behind all others). Windows only lets the process with the
+/// last input hand it on: an empty mouse event makes Hull that one, as in `tasks::activate`.
+fn to_the_desktop() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
+    use windows::Win32::UI::WindowsAndMessaging::{GetShellWindow, SetForegroundWindow};
+    unsafe {
+        let desktop = GetShellWindow();
+        if desktop.is_invalid() || SetForegroundWindow(desktop).as_bool() {
+            return;
+        }
+        SendInput(&[INPUT { r#type: INPUT_MOUSE, ..Default::default() }], std::mem::size_of::<INPUT>() as i32);
+        let _ = SetForegroundWindow(desktop);
+    }
+}
+
+/// The desktop `on` is shown now: the keyboard is to be with a window that is on it. Windows sees to that itself a moment
+/// later, and it knows which window had it last there. Only where it does not, Hull gives it to the one in front.
+fn settle(on: windows::core::GUID) {
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
-    let which: IVirtualDesktopManager = unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER) }.ok()?;
-    crate::sys::tasks::list().into_iter().filter(|t| !t.minimized).map(|t| t.hwnd).find(|&h| {
-        // What only just left with the desktop before may not be hidden yet: each window is asked where it is.
-        unsafe { which.GetWindowDesktopId(h) }.is_ok_and(|id| id == on || straight::EVERYWHERE.contains(&id))
-    })
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetShellWindow};
+    let Ok(which) = (unsafe { CoCreateInstance::<_, IVirtualDesktopManager>(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER) }) else { return };
+    // What only just left with the desktop before may not be hidden yet: a window is asked where it is.
+    let here = |h: HWND| unsafe { which.GetWindowDesktopId(h) }.is_ok_and(|id| id == on || straight::EVERYWHERE.contains(&id));
+    // The one in front that is not minimized.
+    let foremost = || crate::sys::tasks::list().into_iter().filter(|t| !t.minimized).map(|t| t.hwnd).find(|&h| here(h));
+    let settled = wait_until(250, || {
+        let with = unsafe { GetForegroundWindow() };
+        // One of Hull's own windows is on every desktop. The desktop itself keeps the keyboard where no window is.
+        here(with) || crate::util::window_pid(with) == std::process::id() || (with == unsafe { GetShellWindow() } && foremost().is_none())
+    });
+    if !settled {
+        match foremost() {
+            Some(h) => crate::sys::tasks::activate(h),
+            None => to_the_desktop(),
+        }
+    }
+    crate::log!("desktops: the keyboard is with {:?}, given by {}", unsafe { GetForegroundWindow().0 }, if settled { "Windows" } else { "Hull" });
 }
 
 /// Goes to desktop `to` by the keys Windows answers. `make`: the ones missing are made first. Returns whether it is shown.
