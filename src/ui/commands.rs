@@ -19,7 +19,7 @@ pub struct Command {
     pub label: &'static str,
     pub group: &'static str,
     pub icon: &'static str,
-    /// The shortcuts it comes with.
+    /// The shortcuts it comes with, under Windows' own keys (`comes_with` knows the other key sets).
     pub keys: &'static [&'static str],
 }
 
@@ -36,7 +36,7 @@ const CAPTURE: &str = "Capture";
 const HULL: &str = "Hull";
 const POWER: &str = "Power";
 
-pub const COMMANDS: [Command; 82] = [
+pub const COMMANDS: [Command; 94] = [
     cmd(OPEN, "search", "Search", icon::SEARCH, &["Win", "Win+S", "Win+R"]),
     cmd(OPEN, "commands", "Search commands", icon::SEARCH, &[]),
     cmd(OPEN, "control", "Control centre", icon::CONTROLS, &["Win+A"]),
@@ -66,6 +66,17 @@ pub const COMMANDS: [Command; 82] = [
     cmd(WIN, "switch-windows", "Switch to the last window", icon::WINDOW, &[]),
     cmd(WIN, "desktop-next", "Next desktop", icon::CHEVRON, &[]),
     cmd(WIN, "desktop-previous", "Previous desktop", icon::CHEVRON_LEFT, &[]),
+    cmd(WIN, "desktop-last", "The desktop before this one", icon::CHEVRON_LEFT, &[]),
+    cmd(WIN, "desktop-1", "Desktop 1", icon::DESKTOP, &[]),
+    cmd(WIN, "desktop-2", "Desktop 2", icon::DESKTOP, &[]),
+    cmd(WIN, "desktop-3", "Desktop 3", icon::DESKTOP, &[]),
+    cmd(WIN, "desktop-4", "Desktop 4", icon::DESKTOP, &[]),
+    cmd(WIN, "desktop-5", "Desktop 5", icon::DESKTOP, &[]),
+    cmd(WIN, "desktop-6", "Desktop 6", icon::DESKTOP, &[]),
+    cmd(WIN, "desktop-7", "Desktop 7", icon::DESKTOP, &[]),
+    cmd(WIN, "desktop-8", "Desktop 8", icon::DESKTOP, &[]),
+    cmd(WIN, "desktop-9", "Desktop 9", icon::DESKTOP, &[]),
+    cmd(WIN, "desktop-10", "Desktop 10", icon::DESKTOP, &[]),
     cmd(WIN, "window-to-desktop-1", "Move the window to desktop 1", icon::DESKTOP, &["Win+Ctrl+1"]),
     cmd(WIN, "window-to-desktop-2", "Move the window to desktop 2", icon::DESKTOP, &["Win+Ctrl+2"]),
     cmd(WIN, "window-to-desktop-3", "Move the window to desktop 3", icon::DESKTOP, &["Win+Ctrl+3"]),
@@ -75,6 +86,7 @@ pub const COMMANDS: [Command; 82] = [
     cmd(WIN, "window-to-desktop-7", "Move the window to desktop 7", icon::DESKTOP, &["Win+Ctrl+7"]),
     cmd(WIN, "window-to-desktop-8", "Move the window to desktop 8", icon::DESKTOP, &["Win+Ctrl+8"]),
     cmd(WIN, "window-to-desktop-9", "Move the window to desktop 9", icon::DESKTOP, &["Win+Ctrl+9"]),
+    cmd(WIN, "window-to-desktop-10", "Move the window to desktop 10", icon::DESKTOP, &[]),
     cmd(DOCK, "app-1", "App 1 on the dock", icon::DOCK, &["Win+1"]),
     cmd(DOCK, "app-2", "App 2 on the dock", icon::DOCK, &["Win+2"]),
     cmd(DOCK, "app-3", "App 3 on the dock", icon::DOCK, &["Win+3"]),
@@ -125,12 +137,96 @@ pub fn find(id: &str) -> Option<&'static Command> {
     COMMANDS.iter().find(|c| c.id == id)
 }
 
+/// The key sets the commands' shortcuts can come from: what the settings file calls it, and its name. The first is the
+/// one a command's own row gives.
+pub const KEY_SETS: [(&str, &str); 2] = [("windows", "Windows"), ("omarchy", "Omarchy")];
+
+/// Omarchy's keys (its manual's hotkeys, Super being Win), for the commands that differ from Windows' own: `[]` is a
+/// command with no key there. A command that is not listed keeps the keys of its row. What Omarchy has and Hull does not
+/// (tiling, groups, the scratchpad) has no line, and what Windows itself answers (Win+L, Win+Shift+S) is left to it.
+const OMARCHY: [(&str, &[&str]); 59] = [
+    ("search", &["Win", "Win+Space", "Win+S", "Win+R"]),
+    ("commands", &["Win+Alt+Space"]),
+    ("control", &["Win+Ctrl+O"]),
+    ("notifications", &["Win+N", "Win+Alt+Shift+,"]),
+    ("calendar", &["Win+Ctrl+Alt+D", "Win+Shift+C"]),
+    ("clipboard", &["Win+Ctrl+V"]),
+    ("overview", &["Win+Alt+Tab"]),
+    ("files", &["Win+E", "Win+Shift+F"]),
+    ("wifi-networks", &["Win+Ctrl+N"]),
+    ("bluetooth-devices", &["Win+Ctrl+B"]),
+    ("mixer", &["Win+Ctrl+A"]),
+    ("project", &["Win+Ctrl+D"]),
+    ("snap-left", &["Win+Alt+Left"]),
+    ("snap-right", &["Win+Alt+Right"]),
+    ("snap-up", &["Win+Alt+Up"]),
+    ("snap-down", &["Win+Alt+Down"]),
+    ("close-window", &["Win+W", "Win+Q"]),
+    ("desktop-next", &["Win+Tab"]),
+    ("desktop-previous", &["Win+Shift+Tab"]),
+    ("desktop-last", &["Win+Ctrl+Tab"]),
+    ("desktop-1", &["Win+1"]),
+    ("desktop-2", &["Win+2"]),
+    ("desktop-3", &["Win+3"]),
+    ("desktop-4", &["Win+4"]),
+    ("desktop-5", &["Win+5"]),
+    ("desktop-6", &["Win+6"]),
+    ("desktop-7", &["Win+7"]),
+    ("desktop-8", &["Win+8"]),
+    ("desktop-9", &["Win+9"]),
+    ("desktop-10", &["Win+0"]),
+    ("window-to-desktop-1", &["Win+Shift+1"]),
+    ("window-to-desktop-2", &["Win+Shift+2"]),
+    ("window-to-desktop-3", &["Win+Shift+3"]),
+    ("window-to-desktop-4", &["Win+Shift+4"]),
+    ("window-to-desktop-5", &["Win+Shift+5"]),
+    ("window-to-desktop-6", &["Win+Shift+6"]),
+    ("window-to-desktop-7", &["Win+Shift+7"]),
+    ("window-to-desktop-8", &["Win+Shift+8"]),
+    ("window-to-desktop-9", &["Win+Shift+9"]),
+    ("window-to-desktop-10", &["Win+Shift+0"]),
+    ("app-1", &["Win+Ctrl+1"]),
+    ("app-2", &["Win+Ctrl+2"]),
+    ("app-3", &["Win+Ctrl+3"]),
+    ("app-4", &["Win+Ctrl+4"]),
+    ("app-5", &["Win+Ctrl+5"]),
+    ("app-6", &["Win+Ctrl+6"]),
+    ("app-7", &["Win+Ctrl+7"]),
+    ("app-8", &["Win+Ctrl+8"]),
+    ("app-9", &["Win+Ctrl+9"]),
+    ("dnd", &["Win+Ctrl+Alt+,"]),
+    ("awake", &["Win+Ctrl+I"]),
+    ("screenshot", &["Print", "Win+Ctrl+C", "Win+Ctrl+Alt+C"]),
+    ("text", &["Win+Ctrl+Print"]),
+    ("record", &["Alt+Print"]),
+    ("color-picker", &["Win+Print"]),
+    ("shortcuts", &["Win+K"]),
+    ("next-theme", &["Win+Ctrl+T", "Win+Ctrl+Shift+Space"]),
+    ("power-menu", &["Win+Esc"]),
+    ("lock", &["Win+Ctrl+L"]),
+];
+
+/// The shortcuts a command comes with under the key set that is chosen. Pure.
+pub fn comes_with(c: &Config, cmd: &Command) -> &'static [&'static str] {
+    comes_in(&c.key_set, cmd)
+}
+
+/// The same, for a key set by name. Pure.
+pub fn comes_in(set: &str, cmd: &Command) -> &'static [&'static str] {
+    match set {
+        "omarchy" => OMARCHY.iter().find(|o| o.0 == cmd.id).map_or(cmd.keys, |o| o.1),
+        _ => cmd.keys,
+    }
+}
+
 /// What else a command is looked for as.
 pub fn words(id: &str) -> &'static str {
     match id {
         "sleep" => "suspend standby",
         "force-quit" => "kill end-task terminate not-responding",
         id if id.starts_with(TO_DESKTOP) => "send virtual-desktop workspace",
+        "desktop-last" => "back former previous virtual-desktop workspace",
+        id if desktop_no(id).is_some() => "go switch virtual-desktop workspace",
         "next-output" => "speakers headphones audio device",
         "text" => "ocr copy-text extract-text ss-to-text read",
         "eject" => "safely remove unplug pendrive flash",
@@ -274,6 +370,12 @@ pub fn run_on(id: &str, fg: HWND) -> bool {
         }
         "desktop-next" => sys::desktops::switch(1),
         "desktop-previous" => sys::desktops::switch(-1),
+        "desktop-last" => {
+            if !sys::desktops::back() {
+                super::island::hint(icon::DESKTOP, "No desktop was shown before this one");
+            }
+        }
+        id if desktop_no(id).is_some() => sys::desktops::go(desktop_no(id).unwrap_or(0)),
         "mute" => {
             sys::audio::toggle_mute();
         }
@@ -320,6 +422,11 @@ pub fn run_on(id: &str, fg: HWND) -> bool {
 
 const TO_DESKTOP: &str = "window-to-desktop-";
 
+/// "desktop-3" → 2: the desktop a command goes to, counted from 0.
+fn desktop_no(id: &str) -> Option<usize> {
+    id.strip_prefix("desktop-")?.parse::<usize>().ok()?.checked_sub(1)
+}
+
 /// Takes a window along to another desktop (`to` counted from 0), goes there with it, and says why when it cannot.
 fn to_desktop(fg: HWND, to: usize) {
     if !sys::tasks::is_task(fg) {
@@ -330,7 +437,7 @@ fn to_desktop(fg: HWND, to: usize) {
     }
     let h = fg.0 as isize;
     super::spawn("hull-to-desktop", move || {
-        let r = sys::desktops::carry(HWND(h as *mut _), to);
+        let r = sys::desktops::carry_to(HWND(h as *mut _), to, true);
         super::ui_call(move || match r {
             Ok(()) => sys::tasks::activate(HWND(h as *mut _)),
             Err(e) => super::island::hint(icon::WARN, e),
@@ -428,7 +535,8 @@ pub fn refuse(c: u32) -> Option<&'static str> {
     if chord_parts(c).last().is_some_and(|k| k.starts_with("Key")) {
         return Some("Hull does not know that key");
     }
-    if mods & (WINKEY | CTRL | ALT) == 0 && !(0x70..=0x87).contains(&vk) {
+    // The F keys and Print are no part of typing.
+    if mods & (WINKEY | CTRL | ALT) == 0 && !(0x70..=0x87).contains(&vk) && vk != 0x2C {
         return Some("Add Win, Ctrl or Alt");
     }
     if c == WINKEY | 0x4C {
@@ -443,11 +551,11 @@ pub fn refuse(c: u32) -> Option<&'static str> {
     None
 }
 
-/// A command's shortcuts now: the user's, else the ones it comes with. Pure.
+/// A command's shortcuts now: the user's, else the ones it comes with under the key set. Pure.
 pub fn keys_of(c: &Config, cmd: &Command) -> Vec<u32> {
     match c.keys.iter().find(|k| k.0 == cmd.id) {
         Some((_, v)) => v.iter().filter_map(|s| parse_chord(s)).collect(),
-        None => cmd.keys.iter().filter_map(|s| parse_chord(s)).collect(),
+        None => comes_with(c, cmd).iter().filter_map(|s| parse_chord(s)).collect(),
     }
 }
 
@@ -489,7 +597,7 @@ pub fn set_keys(c: &mut Config, id: &'static str, chords: Vec<u32>) -> Vec<&'sta
 
 fn store(c: &mut Config, cmd: &Command, chords: Vec<u32>) {
     c.keys.retain(|k| k.0 != cmd.id);
-    let default: Vec<u32> = cmd.keys.iter().filter_map(|s| parse_chord(s)).collect();
+    let default: Vec<u32> = comes_with(c, cmd).iter().filter_map(|s| parse_chord(s)).collect();
     if chords != default {
         c.keys.push((cmd.id.to_string(), chords.into_iter().map(chord_name).collect()));
     }
@@ -509,18 +617,32 @@ mod tests {
             assert_eq!(parse_chord(s), None, "{s}");
         }
         assert!(refuse(parse_chord("C").unwrap()).is_some() && refuse(parse_chord("Win+L").unwrap()).is_some());
-        assert!(refuse(parse_chord("F9").unwrap()).is_none() && refuse(WINKEY).is_none());
+        assert!(refuse(parse_chord("F9").unwrap()).is_none() && refuse(WINKEY).is_none() && refuse(parse_chord("Print").unwrap()).is_none());
     }
 
     #[test]
     fn commands_are_sound() {
         let mut seen = std::collections::HashSet::new();
-        let mut keys = std::collections::HashSet::new();
         for c in &COMMANDS {
             assert!(seen.insert(c.id), "{} twice", c.id);
-            for k in c.keys {
-                assert!(keys.insert(parse_chord(k).expect(k)), "{k} twice");
+        }
+        for (set, _) in KEY_SETS {
+            let mut keys = std::collections::HashSet::new();
+            for c in &COMMANDS {
+                for k in comes_in(set, c) {
+                    let chord = parse_chord(k).unwrap_or_else(|| panic!("{set}: {k}"));
+                    assert_eq!(chord_name(chord), *k, "{set}: written as it is shown");
+                    assert!(keys.insert(chord), "{set}: {k} twice");
+                    // Windows keeps these whatever a hook says.
+                    assert!(![WINKEY | 0x4C, CTRL | ALT | 0x2E].contains(&chord), "{set}: {k}");
+                }
             }
+            assert!(keys.len() < sys::keys::MOST_CHORDS / 2, "{set}: room for the user's own too");
+        }
+        let mut lines = std::collections::HashSet::new();
+        for (id, _) in OMARCHY {
+            assert!(find(id).is_some(), "omarchy: {id} is no command");
+            assert!(lines.insert(id), "omarchy: {id} twice");
         }
         for g in super::super::config::GESTURES.iter().filter(|g| g.0 != "none") {
             assert!(find(g.0).is_some(), "gesture {}", g.0);
@@ -546,5 +668,28 @@ mod tests {
         assert!(bindings(&c).contains(&(p, "quit")));
         c.clipboard_history = false;
         assert!(!bindings(&c).iter().any(|b| b.1 == "clipboard"));
+    }
+
+    #[test]
+    fn a_key_set_changes_what_commands_come_with() {
+        let mut c = Config::default();
+        let (one, tab) = (parse_chord("Win+1").unwrap(), parse_chord("Win+Tab").unwrap());
+        assert!(bindings(&c).contains(&(one, "app-1")) && bindings(&c).contains(&(tab, "overview")));
+        c.key_set = "omarchy".into();
+        let b = bindings(&c);
+        assert!(b.contains(&(one, "desktop-1")) && b.contains(&(tab, "desktop-next")), "the numbers are desktops");
+        assert!(b.contains(&(parse_chord("Win+Ctrl+1").unwrap(), "app-1")) && b.contains(&(parse_chord("Win+Alt+Tab").unwrap(), "overview")), "what had them moved");
+        assert!(b.contains(&(parse_chord("Win+Z").unwrap(), "snap")), "what is not listed stays");
+        assert!(b.contains(&(WINKEY, "search")), "a tap of Win is still the search");
+        // The user's own sit on top, and what matches the set is not written down.
+        assert_eq!(set_keys(&mut c, "calendar", vec![one]), ["desktop-1"]);
+        assert!(bindings(&c).contains(&(one, "calendar")));
+        let came: Vec<u32> = comes_with(&c, find("calendar").unwrap()).iter().filter_map(|k| parse_chord(k)).collect();
+        set_keys(&mut c, "calendar", came);
+        set_keys(&mut c, "desktop-1", vec![one]);
+        assert!(c.keys.is_empty(), "{:?}", c.keys);
+        // A set that is not known is Windows'.
+        c.key_set = "nope".into();
+        assert!(bindings(&c).contains(&(one, "app-1")));
     }
 }

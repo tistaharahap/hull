@@ -509,6 +509,7 @@ pub fn refresh() {
 
 /// Windows' list of desktops changed.
 pub fn desks_changed() {
+    sys::desktops::seen();
     with_app(|a| a.topbar.desks_read = None);
     refresh();
 }

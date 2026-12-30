@@ -167,6 +167,8 @@ pub struct Config {
     /// What swipes with them do, in the order of `SWIPES`.
     pub swipes: [String; SWIPES.len()],
     // [keys]
+    /// The key set the commands' shortcuts come from: see `commands::KEY_SETS`.
+    pub key_set: String,
     /// Shortcuts that differ from the ones commands come with: command id, its chords (none: no shortcut).
     pub keys: Vec<(String, Vec<String>)>,
     // [state]: switches of Hull's own, as they were left; on again when Hull starts. (Wi-Fi, Bluetooth, dark mode, the
@@ -611,6 +613,7 @@ impl Default for Config {
             three_click: "search".into(),
             four_click: "notifications".into(),
             swipes: SWIPES.map(|s| s.comes.into()),
+            key_set: "windows".into(),
             keys: Vec::new(),
             keep_awake: false,
             airplane: false,
@@ -942,7 +945,8 @@ impl Config {
         for (s, v) in SWIPES.iter().zip(&self.swipes) {
             o += &format!("{} = {}\n", s.toml, q(v));
         }
-        o += "\n[keys]\n# Only what differs: command = [\"Win+Shift+C\", ...], [] for none. `hull keys` lists the commands.\n";
+        o += &format!("\n[keys]\nset = {}   # the keys commands come with: {}\n", q(&self.key_set), super::commands::KEY_SETS.map(|s| s.0).join(", "));
+        o += "# Only what differs from that set: command = [\"Win+Shift+C\", ...], [] for none. `hull keys` lists the commands.\n";
         for (id, k) in &self.keys {
             o += &format!("{id} = {}\n", l(k));
         }
@@ -1062,6 +1066,7 @@ impl Config {
                 ("look", "font") => c.font = s,
                 ("look", "mono_font") => c.mono_font = s,
                 ("look", "corners") if ["sharp", "soft", "round"].contains(&s.as_str()) => c.corners = s,
+                ("keys", "set") if super::commands::KEY_SETS.iter().any(|x| x.0 == s) => c.key_set = s,
                 ("keys", id) if super::commands::find(id).is_some() => {
                     c.keys.retain(|x| x.0 != id);
                     c.keys.push((id.to_string(), arr().iter().filter_map(|x| super::commands::parse_chord(x)).map(super::commands::chord_name).collect()));
@@ -1475,6 +1480,7 @@ mod tests {
         c.airplane_off = vec!["wifi".into()];
         c.settings_size = (1000, 800);
         c.keys = vec![("calendar".into(), vec!["Win+Shift+C".into()]), ("search".into(), vec![])];
+        c.key_set = "omarchy".into();
         (c.glass, c.wallpaper_colours, c.dock_attention) = (45, true, false);
         c.set_item_size("cpu", Size::Large);
         c.set_item_size("clock", Size::Medium);

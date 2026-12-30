@@ -330,6 +330,7 @@ pub fn seg_options(key: &str) -> &'static [&'static str] {
         "fahrenheit" => &["°C", "°F"],
         "remind" => &["Never", "5 min", "10 min", "15 min", "30 min"],
         "clipboard_days" => &["1 day", "1 week", "1 month", "1 year", "Always"],
+        "key_set" => &["Windows", "Omarchy"],
         _ => &[],
     }
 }
@@ -383,6 +384,7 @@ pub fn seg_value(c: &Config, key: &str) -> usize {
         "text_size" => nearest(c.text_size, &SIZES),
         "search_web" => config::ENGINES.iter().position(|e| e.0 == c.search_web).map(|i| i + 1).unwrap_or(0),
         "fahrenheit" => c.fahrenheit as usize,
+        "key_set" => commands::KEY_SETS.iter().position(|s| s.0 == c.key_set).unwrap_or(0),
         "remind" => nearest(c.remind, &REMIND),
         "clipboard_items" => nearest(c.clipboard_items, &CLIP_ITEMS),
         // "Always" is not near to a day.
@@ -416,6 +418,7 @@ pub fn set_seg(c: &mut Config, key: &str, i: usize) {
         "text_size" => c.text_size = SIZES[i.min(3)],
         "search_web" => c.search_web = if i == 0 { "off" } else { config::ENGINES[(i - 1).min(3)].0 }.into(),
         "fahrenheit" => c.fahrenheit = i == 1,
+        "key_set" => c.key_set = commands::KEY_SETS[i.min(commands::KEY_SETS.len() - 1)].0.into(),
         "remind" => c.remind = REMIND[i.min(4)],
         "clipboard_items" => c.clipboard_items = CLIP_ITEMS[i.min(4)],
         "clipboard_days" => c.clipboard_days = CLIP_DAYS[i.min(4)],
@@ -503,6 +506,7 @@ pub fn reset(c: &mut Config, what: What) {
     let d = Config::default();
     let key = match what {
         What::Item(i) => return c.set_zone(i, d.zone_of(i)),
+        // As its key set has it.
         What::Key(i) => return c.keys.retain(|k| k.0 != COMMANDS[i].id),
         What::Setting(k) => k,
     };
@@ -525,6 +529,8 @@ pub fn reset(c: &mut Config, what: What) {
         "text_size" => c.text_size = d.text_size,
         "clipboard_items" => c.clipboard_items = d.clipboard_items,
         "clipboard_days" => c.clipboard_days = d.clipboard_days,
+        // A choice of where to start from, as a look is: neither one is the "changed" one.
+        "key_set" => {}
         k if !seg_options(k).is_empty() => set_seg(c, k, seg_value(&d, k)),
         // The two that are not in the file are never "changed".
         "sign_in" | "cli_path" => {}
@@ -787,6 +793,12 @@ pub fn rows(page: usize, dock: bool, c: &Config, st: &State, pins: &[String]) ->
         }
         P_KEYS => {
             let mut v = vec![
+                seg(
+                    "key_set",
+                    "Keys commands come with",
+                    "Windows: the keys Windows has, such as Win+Tab for Task View and Win+1 for the first app on the dock. Omarchy: the keys of Omarchy, such as Win+W to close a window, Win+1 for the first desktop and Win+arrows to go to the window that way. The shortcuts you set yourself stay as they are.",
+                    "keyboard shortcuts keys set template preset omarchy hyprland windows keymap",
+                ),
                 Row::Head("Trackpad"),
                 set(Kind::Pick, "three_click", "Three-finger tap", "A press or a tap. Windows' own actions for these fingers are set aside while Hull runs.", "trackpad touchpad gesture tap click"),
                 set(Kind::Pick, "four_click", "Four-finger tap", "A press or a tap.", "trackpad touchpad gesture tap click"),

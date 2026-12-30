@@ -159,8 +159,10 @@ fn is_ctrl(vk: u32) -> bool {
     vk == VK_CONTROL_ || vk == VK_LCONTROL_ || vk == VK_RCONTROL_
 }
 
-/// The shortcuts in use (modifiers in the high word, the key in the low), read by the hook without a lock.
-static CHORDS: [AtomicU32; 160] = [const { AtomicU32::new(0) }; 160];
+/// The shortcuts in use (modifiers in the high word, the key in the low), read by the hook without a lock. Room for a
+/// whole key set and the user's own on top (`ui::commands::bindings` is tested to fit).
+static CHORDS: [AtomicU32; MOST_CHORDS] = [const { AtomicU32::new(0) }; MOST_CHORDS];
+pub const MOST_CHORDS: usize = 512;
 /// Settings is listening for a new shortcut.
 static RECORDING: AtomicBool = AtomicBool::new(false);
 
@@ -185,10 +187,10 @@ pub fn running() -> bool {
     HOOK_THREAD.load(Ordering::SeqCst) != 0
 }
 
-const ALT: u32 = 1 << 16;
-const CTRL: u32 = 2 << 16;
-const SHIFT: u32 = 4 << 16;
-const WIN: u32 = 8 << 16;
+pub const ALT: u32 = 1 << 16;
+pub const CTRL: u32 = 2 << 16;
+pub const SHIFT: u32 = 4 << 16;
+pub const WIN: u32 = 8 << 16;
 
 /// Volume mute, down, up; next, previous, stop, play/pause.
 pub fn is_media(vk: u32) -> bool {
@@ -396,6 +398,8 @@ pub fn check_held() {
 
 /// On the hook's thread. Windows calls the hook before it notes the key itself, so this is how things were before it.
 fn check() {
+    let heard = HELD.load(Ordering::Relaxed);
+    HELD.store((0..MODS.len()).filter(|i| heard & 1 << i != 0 && unsafe { GetAsyncKeyState(MODS[*i].0 as i32) } < 0).fold(0, |v, i| v | 1 << i), Ordering::Relaxed);
     let s = STATE.with(|s| s.get());
     if !s.holds() {
         return;
@@ -480,6 +484,82 @@ pub fn uninstall() {
     crate::log!("keys: hook removed");
 }
 
+// --- Sending a chord ---------------------------------------------------------------------------------------------------
+
+/// The modifier keys, and what each is in a chord.
+const MODS: [(u32, u32); 8] = [(VK_LWIN_, WIN), (VK_RWIN_, WIN), (VK_LCONTROL_, CTRL), (VK_RCONTROL_, CTRL), (VK_LALT_, ALT), (VK_RALT_, ALT), (VK_LSHIFT_, SHIFT), (VK_RSHIFT_, SHIFT)];
+/// Which of them the hook heard go down and not come up: one bit each, in the order of `MODS`.
+static HELD: AtomicU32 = AtomicU32::new(0);
+
+fn note_held(vk: u32, down: bool) {
+    if let Some(i) = MODS.iter().position(|m| m.0 == vk) {
+        if down {
+            HELD.fetch_or(1 << i, Ordering::Relaxed);
+        } else {
+            HELD.fetch_and(!(1 << i), Ordering::Relaxed);
+        }
+    }
+}
+
+/// The keys that make an app see `mods` and `vk` and nothing more, while the modifiers `held` (bits of `MODS`) are down:
+/// (key, whether it goes up). A shortcut's own modifiers are still held when its command runs, so the ones that are no part
+/// of what is sent are let go of first and pressed again after. Before Win or Alt goes up, the mask key keeps Start and
+/// the app's menu closed. Pure.
+pub fn typed(held: u32, mods: u32, vk: u16) -> Vec<(u16, bool)> {
+    let on = |i: usize| held & 1 << i != 0;
+    let lift: Vec<usize> = (0..MODS.len()).filter(|i| on(*i) && mods & MODS[*i].1 == 0).collect();
+    // The left one of each that is asked for and not down already.
+    let press: Vec<usize> = (0..MODS.len()).step_by(2).filter(|i| mods & MODS[*i].1 != 0 && !on(*i) && !on(*i + 1)).collect();
+    let mut out = Vec::new();
+    if lift.iter().any(|i| MODS[*i].1 & (WIN | ALT) != 0) {
+        out.extend([(MASK_KEY, false), (MASK_KEY, true)]);
+    }
+    out.extend(lift.iter().map(|i| (MODS[*i].0 as u16, true)));
+    out.extend(press.iter().map(|i| (MODS[*i].0 as u16, false)));
+    out.extend([(vk, false), (vk, true)]);
+    out.extend(press.iter().rev().map(|i| (MODS[*i].0 as u16, true)));
+    out.extend(lift.iter().rev().map(|i| (MODS[*i].0 as u16, false)));
+    out
+}
+
+fn input(vk: u16, up: bool) -> INPUT {
+    // The arrows and the keys above them are "extended": without the flag an app reads the number pad's.
+    let extended = matches!(vk, 0x21..=0x28 | 0x2D | 0x2E | 0x5B | 0x5C | 0xA3 | 0xA5);
+    let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16;
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) } | if extended { KEYEVENTF_EXTENDEDKEY } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() },
+        },
+    }
+}
+
+/// Types a chord (`mods` as in `ui::commands`, and a key) into whatever has the keyboard, as one piece nothing else gets
+/// in between. The hook lets it through, as all sent keys.
+pub fn send(mods: u32, vk: u16) {
+    // Held by the hand, and down for Windows too: a key let go of where the hook did not hear it is not held.
+    let heard = HELD.load(Ordering::Relaxed);
+    let held = (0..MODS.len()).filter(|i| heard & 1 << i != 0 && unsafe { GetAsyncKeyState(MODS[*i].0 as i32) } < 0).fold(0, |v, i| v | 1 << i);
+    let seq: Vec<INPUT> = typed(held, mods, vk).into_iter().map(|(k, up)| input(k, up)).collect();
+    unsafe {
+        SendInput(&seq, std::mem::size_of::<INPUT>() as i32);
+    }
+    // Let go of by the hand meanwhile: what was pressed again for it would stay down.
+    let gone = held & !HELD.load(Ordering::Relaxed);
+    let mut up = Vec::new();
+    for i in (0..MODS.len()).filter(|i| gone & 1 << i != 0 && mods & MODS[*i].1 == 0) {
+        if MODS[i].1 & (WIN | ALT) != 0 {
+            up.extend([input(MASK_KEY, false), input(MASK_KEY, true)]);
+        }
+        up.push(input(MODS[i].0 as u16, true));
+    }
+    if !up.is_empty() {
+        unsafe {
+            SendInput(&up, std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+}
+
 fn send_mask() {
     let down = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(MASK_KEY), ..Default::default() } } };
     let up = INPUT {
@@ -499,6 +579,9 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
             && !(ACCEPT_TEST.load(Ordering::Relaxed) && kb.dwExtraInfo == TEST_MARK && kb.vkCode != MASK_KEY as u32);
         if kb.time.wrapping_sub(LAST.with(|l| l.replace(kb.time))) > QUIET {
             check();
+        }
+        if !injected {
+            note_held(kb.vkCode, down);
         }
         let cfg = Config { alt_tab: ALT_TAB.load(Ordering::Relaxed), win_keys: WIN_KEYS.load(Ordering::Relaxed), media_keys: MEDIA_KEYS.load(Ordering::Relaxed) };
         let (next, act) = STATE.with(|s| {
@@ -549,6 +632,21 @@ mod tests {
 
     fn after(events: &[(u32, bool)]) -> State {
         events.iter().fold(State::default(), |s, &(vk, down)| step(s, vk, down, false, ON, false, taken).0)
+    }
+
+    #[test]
+    fn a_sent_chord_is_seen_alone() {
+        let (lwin, lctrl, lshift, lalt) = (VK_LWIN_ as u16, VK_LCONTROL_ as u16, VK_LSHIFT_ as u16, VK_LALT_ as u16);
+        // Nothing held: the modifiers go down around the key.
+        assert_eq!(typed(0, CTRL, 0x43), [(lctrl, false), (0x43, false), (0x43, true), (lctrl, true)]);
+        // Win+C held, Ctrl+C sent: Win comes up behind the mask key, and goes down again after.
+        assert_eq!(typed(1, CTRL, 0x43), [(MASK_KEY, false), (MASK_KEY, true), (lwin, true), (lctrl, false), (0x43, false), (0x43, true), (lctrl, true), (lwin, false)]);
+        // Win+Shift+3 held, Ctrl+Win+Right sent: Win stays, Shift is let go of.
+        assert_eq!(typed(1 | 1 << 6, CTRL | WIN, 0x27), [(lshift, true), (lctrl, false), (0x27, false), (0x27, true), (lctrl, true), (lshift, false)]);
+        // The right Ctrl held counts as Ctrl.
+        assert_eq!(typed(1 << 3, CTRL, 0x56), [(0x56, false), (0x56, true)]);
+        // Alt is masked as Win is.
+        assert_eq!(typed(1 << 4, 0, 0x7A), [(MASK_KEY, false), (MASK_KEY, true), (lalt, true), (0x7A, false), (0x7A, true), (lalt, false)]);
     }
 
     #[test]

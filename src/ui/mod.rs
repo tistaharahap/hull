@@ -1155,6 +1155,7 @@ fn follow_kept() {
         return;
     }
     spawn("hull-watch", || {
+        sys::desktops::seen();
         let mut w = Watch::default();
         let file = config::path();
         if let Some(dir) = file.parent() {
