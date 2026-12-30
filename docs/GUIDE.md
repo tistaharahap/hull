@@ -154,6 +154,19 @@ alt_tab = true           # each part, with take-over on (off: Windows keeps that
 win_keys = true
 banners = true
 osd = true
+
+[windows]
+gaps = false             # a gap around the windows Hull snaps, and between them
+gap = 8                  # how wide, in pixels at 100%: 0 to 64
+quick_look = true        # Space on a file in File Explorer shows it; Space or Esc puts it away
+
+[keys]
+set = "windows"          # the keys commands come with: windows | omarchy
+calendar = ["Win+C"]     # a command's own keys, whatever the set says ([] = none)
+
+[open]
+terminal = "wt.exe"      # what "Open the terminal" opens: a program, an app's name, or an address
+browser = ""             # "" = the browser Windows opens links with
 ```
 
 The Settings window has eleven pages:
@@ -388,7 +401,85 @@ it. Win+L and Ctrl+Alt+Del stay Windows' own.
 
 Win+Ctrl+1 to 9 take the window in front to that virtual desktop, and you go there with it. ("Move the window to desktop
 N" in the search and in the shortcuts.) A window of an app that runs as administrator stays where it is, as Windows lets
-Hull move none of those.
+Hull move none of those. A desktop that is not there yet is made, with the ones before it.
+
+### Key sets
+
+A key set says which keys every command comes with. There are two: **Windows** (what the tables in this guide name) and
+**Omarchy**, for hands that know that Linux desktop. The welcome card asks once; Settings > Shortcuts > "Keys commands
+come with", `hull keys use omarchy` or `set = "omarchy"` under `[keys]` change it later. The set is read as Hull has it
+now, so a command a later version adds has its key at once. Keys you gave a command yourself stay, whatever the set says,
+and "reset" on a command gives it the key of the set in use.
+
+With Omarchy's keys:
+
+| Keys | |
+|---|---|
+| Win, Win+Space | Search |
+| Win+Alt+Space | Commands |
+| Win+W, Win+Q | Close the window in front |
+| Win+1 to 0 | Go to that desktop (it is made if it is not there) |
+| Win+Shift+1 to 0 | Take the window in front there |
+| Win+Tab, Win+Shift+Tab, Win+Ctrl+Tab | The next desktop, the previous one, the one you were on before |
+| Win+arrows | Go to the window that way |
+| Win+Shift+arrows | Swap places with it |
+| Win+Ctrl+Shift+arrows | The window in front to the screen that way |
+| Win+- and Win+=, with Shift | The window in front narrower and wider, shorter and taller. With Alt a little, with Ctrl a lot |
+| Win+F, Win+Alt+F, Win+M | Full screen (the app's own, F11), maximize, minimize |
+| Win+Shift+Backspace | Gaps around snapped windows, on and off |
+| Win+Shift+Space | The top bar hides itself, or stays shown |
+| Win+Enter | The terminal |
+| Win+Shift+Enter, Win+Shift+B | The browser |
+| Win+Shift+N, Win+Shift+F | The editor, files (Win+E too) |
+| Win+Shift+A, E, G, M, O, P | AI, email, chat, music, notes, photos |
+| Win+Shift+D, Q, T, W, X, Y, / | Docker, the calculator, activity, the writer, X, YouTube, passwords |
+| Win+C, Win+V, Win+X, Win+A | Copy, paste, cut, select all (a terminal gets Ctrl+Shift+C and V) |
+| Win+Ctrl+V | Clipboard history |
+| Win+Ctrl+O, A, B, N | Control centre, sound, Bluetooth, Wi-Fi |
+| Win+N, Win+,  | Notifications; open the newest one. With Alt it is dismissed, with Shift all are cleared |
+| Win+K | Every shortcut |
+| Win+Esc | Power menu |
+| Win+Ctrl+L | Lock |
+| Print, Alt+Print, Win+Print | Screenshot, record the screen, colour picker |
+| Win+Ctrl+E, Win+Ctrl+Z | Emoji, zoom in (with Alt, zoom off) |
+| Win+Ctrl+T, Win+Ctrl+I | The next theme, keep awake |
+| Win+Shift+C | Calendar |
+
+What Windows' keys did there moves: apps on the dock are Win+Ctrl+1 to 9, snapping to a half is Win+Alt+arrows, Task View
+is Win+Alt+Tab, and snap layouts stay on Win+Z. Omarchy's keys for tiling, groups, the scratchpad and its menus have
+nothing in Hull and do nothing.
+
+### Windows by key
+
+Under Windows' keys these commands have no key until you give them one; under Omarchy's they have the ones above.
+
+- **Go to the window on the left, right, above, below**: the nearest window that way on this desktop, by where the
+  windows are, on any screen.
+- **Trade places with the window on the left, ...**: the two trade places and sizes. Two windows Hull snapped stay snapped.
+- **Make the window wider, narrower, taller, shorter**: only the window in front changes; one beside it stays. It grows
+  from the side that has room. "A little" and "a lot" are the same commands with a smaller and a larger step.
+- **Move the window to the screen on the left, ...**: as far along that screen as it was along this one.
+- **Gaps around snapped windows** (Settings > Search and tools > Windows, or `gaps` and `gap` under `[windows]`): a
+  window Hull snaps keeps that far from the screen's edges and from the window beside it. The width is a number of
+  pixels at 100%; Settings offers 4 to 32 and the file takes any up to 64.
+
+### Keys that open an app or a site
+
+"Open the terminal", "Open the browser" and fifteen more are commands like any other: give one a key, or type its name
+in the search. What each opens is yours to say, at the foot of Settings > Shortcuts or under `[open]`: a program with
+what it is started with (`wt.exe -p Ubuntu`), an app by the name it has in the search (`Spotify`), or an address
+(`https://...`, `mailto:`). Left empty, the browser is the one Windows opens links with.
+
+### Quick look
+
+Space on a file in File Explorer shows it large over the window. A picture shows whole; a video, a PDF or whatever else
+Windows has a picture of shows by that; the rest by its icon, with its kind and size. Space or Esc puts it away, and so
+does a click on it or going to another window. The keyboard stays with File Explorer, so the arrows go on to the next
+file and what shows follows. A file picked with the mouse meanwhile shows at the next key.
+
+Space is Hull's only while the keyboard is on the list of files, with no other key held: not while a file is renamed,
+not in the address or the search, and not within a second of a letter, where Space belongs to a name being typed to find
+a file. Settings > Search and tools > Quick look (or `quick_look` under `[windows]`) turns it off.
 
 A **three-finger click or tap** opens search and a **four-finger** one opens notifications. The same fingers again close
 the panel. Swipes do what they do in Windows, with Hull's own Task View and switcher:
@@ -422,6 +513,7 @@ hull event add dentist tomorrow 15:00
 hull weather Lisbon
 hull brightness 60 dell              # an external screen, by its name
 hull keys set calendar Win+C
+hull keys use omarchy                 # the keys every command comes with: windows or omarchy
 hull run overview                     # any of Hull's commands; `hull run` lists them
 hull notify "Build finished" "0 errors" --app Cargo
 hull status --json                    # every command takes --json
@@ -486,7 +578,7 @@ hooks those keys, and the two fight over them.
 Shortcuts with `--win-keys`: Win (search), Win+E (files), Win+D (desktop), Win+R (search), Win+A (control centre),
 Win+N (notifications), Win+Z (snap layouts), Win+M (minimise all), Win+1..9 (dock apps), Win+Ctrl+1..9 (the window in front to that desktop), Win+arrows (snap).
 
-Other commands: `hull selftest <part>` (see below), `hull probe <part>` (tries one part with no UI: mode, tasks, apps, search, audio, brightness, status,
+Other commands: `hull selftest <part>` (see below), `hull probe <part>` (tries one part with no UI: mode, tasks, arrange, selected, apps, search, audio, brightness, status,
 notify, startup, taskbars, tray, update, all), `hull startup` (lists startup apps; `--run` starts them, Shell mode only),
 `hull settings`, `hull stop`, `hull --restore` (brings Explorer's taskbar back if anything went wrong), `hull --shots <folder>` (saves a picture of each
 window and quits; nothing is taken over). `--shots <folder> use-clipboard`, run twice with `LOCALAPPDATA` naming a folder with `hull-test` in its path, tells whether

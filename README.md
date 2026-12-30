@@ -92,7 +92,10 @@ you want them.
 | **Task View** | Every window, live, and your virtual desktops |
 | **Windows across desktops** | <kbd>Win</kbd> <kbd>Ctrl</kbd> <kbd>1</kbd> to <kbd>9</kbd> take the window in front to that desktop, and you with it |
 | **Alt+Tab** | With live previews, and <kbd>Alt</kbd> <kbd>`</kbd> for one app's windows. Type to narrow it, 1 to 9 to go there, <kbd>Delete</kbd> to close one |
-| **Snap layouts** | <kbd>Win</kbd> <kbd>Z</kbd>, or drag a window to the top |
+| **Snap layouts** | <kbd>Win</kbd> <kbd>Z</kbd>, or drag a window to the top. With gaps around the windows, if you like |
+| **Windows by key** | Go to the window on the left, right, above or below, swap places with it, make the one in front wider or taller, or send it to the other screen |
+| **Keys as in Omarchy** | A second key set, picked at welcome or in Settings: <kbd>Win</kbd> <kbd>1</kbd> to <kbd>0</kbd> go to a desktop, <kbd>Win</kbd> <kbd>W</kbd> closes, <kbd>Win</kbd> <kbd>Enter</kbd> opens a terminal, <kbd>Win</kbd> <kbd>C</kbd> and <kbd>V</kbd> copy and paste |
+| **Quick look** | <kbd>Space</kbd> on a file in File Explorer shows it large. <kbd>Space</kbd> or <kbd>Esc</kbd> puts it away |
 | **Clipboard history** | <kbd>Win</kbd> <kbd>V</kbd>. Texts and pictures, with a preview and a search. Saved encrypted on your PC; what password managers mark private is skipped |
 | **Shelf** | Drag files onto the dock to hold them there, from as many places as you like, then drag them all out where you need them. It can sit on the top bar, too |
 | **Screenshot to text** | Draw a box around text anywhere on the screen, and it is on the clipboard. Read on your PC by Windows' own text recognition |
@@ -123,6 +126,10 @@ you want them.
 
 All of them, and dozens of commands without keys, can be changed in Settings > Shortcuts.
 Rest on an icon to see its name and its keys.
+
+These are the keys Windows has. If your hands know [Omarchy](https://omarchy.org), choose its keys on the welcome card,
+in Settings > Shortcuts, or with `hull keys use omarchy`: every command then comes with the key it has there, and your
+own changes stay on top. [The guide](docs/GUIDE.md#key-sets) lists them.
 
 ## From a terminal
 
