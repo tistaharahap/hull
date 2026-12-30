@@ -1841,6 +1841,34 @@ fn desktops() {
         let came = wait_until(1500, || with(at));
         let none = sys::desktops::carry(h, n);
         check("a window is taken to another desktop and back", went && came && none.is_err(), format!("{n} desktops; there {there:?} {went}, back {back:?} {came}, to one that is not there {none:?}"));
+        // Without a window: the keyboard does not stay with the one left behind, and is its again on the way back.
+        println!("Explorer says of the desktops itself: {:?}", sys::desktops::asked());
+        sys::tasks::activate(h);
+        let ready = wait_until(1500, || unsafe { GetForegroundWindow() } == h);
+        let begun = std::time::Instant::now();
+        let went = sys::desktops::go_now(to, false);
+        let took = begun.elapsed().as_millis();
+        let let_go = wait_until(1500, || {
+            let f = unsafe { GetForegroundWindow() };
+            !f.is_invalid() && f != h && !sys::tasks::is_cloaked(f)
+        });
+        let came = sys::desktops::go_now(at, false);
+        let again = wait_until(1500, || unsafe { GetForegroundWindow() } == h);
+        check(
+            "a desktop is gone to, and the keyboard with it",
+            ready && went && let_go && came && again,
+            format!("the window had the keyboard {ready}; there {went} in {took} ms, the keyboard left it {let_go}; back {came}, the keyboard is its again {again}"),
+        );
+        // One that is not there is made, after the last one. Explorer itself can take it away again; the keys cannot.
+        if sys::desktops::asked().is_ok() && n < sys::desktops::MOST {
+            let made = sys::desktops::go_now(n, true) && sys::desktops::read() == (n + 1, n);
+            let came = sys::desktops::go_now(at, false);
+            let gone = sys::desktops::unmake_last();
+            let as_before = wait_until(1500, || sys::desktops::read() == (n, at));
+            check("a desktop that is not there is made and gone to", made && came && as_before, format!("made and shown {made}; back {came}, removed {gone:?}, {n} desktops again {as_before}"));
+        } else {
+            println!("making a desktop is not tried: Explorer cannot be asked to remove it again");
+        }
     } else {
         println!("one desktop: taking a window to another is not tried");
     }
