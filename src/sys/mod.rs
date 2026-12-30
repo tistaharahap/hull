@@ -1,6 +1,7 @@
 //! Everything Hull needs from Windows, with no UI: each module can be tried alone with `hull probe <part>`.
 
 pub mod appbar;
+pub mod arrange;
 pub mod apps;
 pub mod audio;
 pub mod clip;

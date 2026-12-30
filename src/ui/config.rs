@@ -166,6 +166,11 @@ pub struct Config {
     pub four_click: String,
     /// What swipes with them do, in the order of `SWIPES`.
     pub swipes: [String; SWIPES.len()],
+    // [windows]
+    /// A gap around the windows Hull snaps, and between them.
+    pub gaps: bool,
+    /// How wide it is, in pixels at 100% (0 to 64).
+    pub gap: u32,
     // [keys]
     /// The key set the commands' shortcuts come from: see `commands::KEY_SETS`.
     pub key_set: String,
@@ -613,6 +618,8 @@ impl Default for Config {
             three_click: "search".into(),
             four_click: "notifications".into(),
             swipes: SWIPES.map(|s| s.comes.into()),
+            gaps: false,
+            gap: 8,
             key_set: "windows".into(),
             keys: Vec::new(),
             keep_awake: false,
@@ -715,6 +722,8 @@ pub fn reset_page(c: &mut Config, page: &str) -> bool {
             c.picker_format = d.picker_format;
             c.picker_left = d.picker_left;
             c.picker_right = d.picker_right;
+            c.gaps = d.gaps;
+            c.gap = d.gap;
         }
         "shortcuts" => {
             c.keys = d.keys;
@@ -945,6 +954,8 @@ impl Config {
         for (s, v) in SWIPES.iter().zip(&self.swipes) {
             o += &format!("{} = {}\n", s.toml, q(v));
         }
+        o += "\n[windows]\n";
+        o += &format!("gaps = {}   # a gap around the windows Hull snaps, and between them\ngap = {}   # how wide, in pixels at 100%: 0 to 64\n", b(self.gaps), self.gap);
         o += &format!("\n[keys]\nset = {}   # the keys commands come with: {}\n", q(&self.key_set), super::commands::KEY_SETS.map(|s| s.0).join(", "));
         o += "# Only what differs from that set: command = [\"Win+Shift+C\", ...], [] for none. `hull keys` lists the commands.\n";
         for (id, k) in &self.keys {
@@ -1066,6 +1077,8 @@ impl Config {
                 ("look", "font") => c.font = s,
                 ("look", "mono_font") => c.mono_font = s,
                 ("look", "corners") if ["sharp", "soft", "round"].contains(&s.as_str()) => c.corners = s,
+                ("windows", "gaps") => c.gaps = flag(),
+                ("windows", "gap") => c.gap = v.parse::<u32>().unwrap_or(c.gap).min(64),
                 ("keys", "set") if super::commands::KEY_SETS.iter().any(|x| x.0 == s) => c.key_set = s,
                 ("keys", id) if super::commands::find(id).is_some() => {
                     c.keys.retain(|x| x.0 != id);
@@ -1481,6 +1494,7 @@ mod tests {
         c.settings_size = (1000, 800);
         c.keys = vec![("calendar".into(), vec!["Win+Shift+C".into()]), ("search".into(), vec![])];
         c.key_set = "omarchy".into();
+        (c.gaps, c.gap) = (true, 12);
         (c.glass, c.wallpaper_colours, c.dock_attention) = (45, true, false);
         c.set_item_size("cpu", Size::Large);
         c.set_item_size("clock", Size::Medium);

@@ -36,7 +36,7 @@ const CAPTURE: &str = "Capture";
 const HULL: &str = "Hull";
 const POWER: &str = "Power";
 
-pub const COMMANDS: [Command; 94] = [
+pub const COMMANDS: [Command; 129] = [
     cmd(OPEN, "search", "Search", icon::SEARCH, &["Win", "Win+S", "Win+R"]),
     cmd(OPEN, "commands", "Search commands", icon::SEARCH, &[]),
     cmd(OPEN, "control", "Control centre", icon::CONTROLS, &["Win+A"]),
@@ -54,6 +54,9 @@ pub const COMMANDS: [Command; 94] = [
     cmd(OPEN, "keyboard", "Keyboard layouts", icon::KEYBOARD, &[]),
     cmd(OPEN, "eject", "Eject a USB drive", icon::USB, &[]),
     cmd(OPEN, "windows-settings", "Windows settings", icon::SETTINGS, &[]),
+    cmd(OPEN, "emoji", "Emoji and symbols", icon::KEYBOARD, &[]),
+    cmd(OPEN, "magnify", "Magnifier: zoom in", icon::SEARCH, &[]),
+    cmd(OPEN, "magnify-off", "Magnifier: close", icon::SEARCH, &[]),
     cmd(WIN, "desktop", "Show desktop", icon::DESKTOP, &["Win+D"]),
     cmd(WIN, "minimize-all", "Minimize all windows", icon::MINIMIZE, &["Win+M"]),
     cmd(WIN, "snap", "Snap layouts", icon::WINDOW, &["Win+Z"]),
@@ -61,6 +64,33 @@ pub const COMMANDS: [Command; 94] = [
     cmd(WIN, "snap-right", "Snap right", icon::WINDOW, &["Win+Right"]),
     cmd(WIN, "snap-up", "Maximize or snap up", icon::WINDOW, &["Win+Up"]),
     cmd(WIN, "snap-down", "Restore or snap down", icon::WINDOW, &["Win+Down"]),
+    cmd(WIN, "focus-left", "Go to the window on the left", icon::CHEVRON_LEFT, &[]),
+    cmd(WIN, "focus-right", "Go to the window on the right", icon::CHEVRON, &[]),
+    cmd(WIN, "focus-up", "Go to the window above", icon::WINDOW, &[]),
+    cmd(WIN, "focus-down", "Go to the window below", icon::WINDOW, &[]),
+    cmd(WIN, "swap-left", "Trade places with the window on the left", icon::CHEVRON_LEFT, &[]),
+    cmd(WIN, "swap-right", "Trade places with the window on the right", icon::CHEVRON, &[]),
+    cmd(WIN, "swap-up", "Trade places with the window above", icon::WINDOW, &[]),
+    cmd(WIN, "swap-down", "Trade places with the window below", icon::WINDOW, &[]),
+    cmd(WIN, "window-to-screen-left", "Move the window to the screen on the left", icon::PROJECT, &[]),
+    cmd(WIN, "window-to-screen-right", "Move the window to the screen on the right", icon::PROJECT, &[]),
+    cmd(WIN, "window-to-screen-up", "Move the window to the screen above", icon::PROJECT, &[]),
+    cmd(WIN, "window-to-screen-down", "Move the window to the screen below", icon::PROJECT, &[]),
+    cmd(WIN, "window-wider", "Make the window wider", icon::WINDOW, &[]),
+    cmd(WIN, "window-narrower", "Make the window narrower", icon::WINDOW, &[]),
+    cmd(WIN, "window-taller", "Make the window taller", icon::WINDOW, &[]),
+    cmd(WIN, "window-shorter", "Make the window shorter", icon::WINDOW, &[]),
+    cmd(WIN, "window-wider-a-little", "Make the window a little wider", icon::WINDOW, &[]),
+    cmd(WIN, "window-narrower-a-little", "Make the window a little narrower", icon::WINDOW, &[]),
+    cmd(WIN, "window-taller-a-little", "Make the window a little taller", icon::WINDOW, &[]),
+    cmd(WIN, "window-shorter-a-little", "Make the window a little shorter", icon::WINDOW, &[]),
+    cmd(WIN, "window-wider-a-lot", "Make the window a lot wider", icon::WINDOW, &[]),
+    cmd(WIN, "window-narrower-a-lot", "Make the window a lot narrower", icon::WINDOW, &[]),
+    cmd(WIN, "window-taller-a-lot", "Make the window a lot taller", icon::WINDOW, &[]),
+    cmd(WIN, "window-shorter-a-lot", "Make the window a lot shorter", icon::WINDOW, &[]),
+    cmd(WIN, "minimize-window", "Minimize the window in front", icon::MINIMIZE, &[]),
+    cmd(WIN, "maximize-window", "Maximize the window in front, or restore it", icon::WINDOW, &[]),
+    cmd(WIN, "fullscreen", "Full screen, where the app has it (F11)", icon::WINDOW, &[]),
     cmd(WIN, "close-window", "Close the window in front", icon::CLOSE, &[]),
     cmd(WIN, "force-quit", "Force quit the app in front", icon::WARN, &[]),
     cmd(WIN, "switch-windows", "Switch to the last window", icon::WINDOW, &[]),
@@ -104,6 +134,8 @@ pub const COMMANDS: [Command; 94] = [
     cmd(SWITCH, "awake", "Keep awake", icon::CUP, &[]),
     cmd(SWITCH, "hotspot", "Mobile hotspot", icon::HOTSPOT, &[]),
     cmd(SWITCH, "nightlight", "Night light settings", icon::SUNSET, &[]),
+    cmd(SWITCH, "gaps", "Gaps around snapped windows", icon::GRID, &[]),
+    cmd(SWITCH, "toggle-bar", "Hide the top bar, or keep it shown", icon::WINDOW, &[]),
     cmd(SOUND, "mic", "Mute the microphone", icon::MIC, &[]),
     cmd(SOUND, "mute", "Mute", icon::SPEAKER, &[]),
     cmd(SOUND, "next-output", "Switch sound output", icon::HEADPHONES, &[]),
@@ -120,6 +152,9 @@ pub const COMMANDS: [Command; 94] = [
     cmd(HULL, "shortcuts", "Hull's shortcuts", icon::KEYBOARD, &[]),
     cmd(HULL, "next-theme", "Next theme", icon::CONTRAST, &[]),
     cmd(HULL, "edit-controls", "Edit the control centre", icon::PENCIL, &[]),
+    cmd(HULL, "notification-open", "Open the newest notification", icon::BELL, &[]),
+    cmd(HULL, "notification-dismiss", "Dismiss the newest notification", icon::BELL, &[]),
+    cmd(HULL, "notifications-clear", "Clear all notifications", icon::BELL, &[]),
     cmd(HULL, "restart-hull", "Restart Hull", icon::RESET, &[]),
     cmd(HULL, "quit", "Quit Hull", icon::CLOSE, &[]),
     cmd(POWER, "power-menu", "Power menu", icon::POWER, &["Win+X"]),
@@ -144,11 +179,47 @@ pub const KEY_SETS: [(&str, &str); 2] = [("windows", "Windows"), ("omarchy", "Om
 /// Omarchy's keys (its manual's hotkeys, Super being Win), for the commands that differ from Windows' own: `[]` is a
 /// command with no key there. A command that is not listed keeps the keys of its row. What Omarchy has and Hull does not
 /// (tiling, groups, the scratchpad) has no line, and what Windows itself answers (Win+L, Win+Shift+S) is left to it.
-const OMARCHY: [(&str, &[&str]); 59] = [
+const OMARCHY: [(&str, &[&str]); 95] = [
     ("search", &["Win", "Win+Space", "Win+S", "Win+R"]),
     ("commands", &["Win+Alt+Space"]),
     ("control", &["Win+Ctrl+O"]),
-    ("notifications", &["Win+N", "Win+Alt+Shift+,"]),
+    ("notifications", &["Win+N", "Win+Ctrl+,", "Win+Alt+Shift+,"]),
+    ("notification-open", &["Win+,"]),
+    ("notification-dismiss", &["Win+Alt+,"]),
+    ("notifications-clear", &["Win+Shift+,"]),
+    ("emoji", &["Win+Ctrl+E"]),
+    ("magnify", &["Win+Ctrl+Z"]),
+    ("magnify-off", &["Win+Ctrl+Alt+Z"]),
+    ("focus-left", &["Win+Left"]),
+    ("focus-right", &["Win+Right"]),
+    ("focus-up", &["Win+Up"]),
+    ("focus-down", &["Win+Down"]),
+    ("swap-left", &["Win+Shift+Left"]),
+    ("swap-right", &["Win+Shift+Right"]),
+    ("swap-up", &["Win+Shift+Up"]),
+    ("swap-down", &["Win+Shift+Down"]),
+    ("window-to-screen-left", &["Win+Ctrl+Shift+Left"]),
+    ("window-to-screen-right", &["Win+Ctrl+Shift+Right"]),
+    ("window-to-screen-up", &["Win+Ctrl+Shift+Up"]),
+    ("window-to-screen-down", &["Win+Ctrl+Shift+Down"]),
+    ("window-wider", &["Win+="]),
+    ("window-narrower", &["Win+-"]),
+    ("window-taller", &["Win+Shift+="]),
+    ("window-shorter", &["Win+Shift+-"]),
+    ("window-wider-a-little", &["Win+Alt+="]),
+    ("window-narrower-a-little", &["Win+Alt+-"]),
+    ("window-taller-a-little", &["Win+Alt+Shift+="]),
+    ("window-shorter-a-little", &["Win+Alt+Shift+-"]),
+    ("window-wider-a-lot", &["Win+Ctrl+="]),
+    ("window-narrower-a-lot", &["Win+Ctrl+-"]),
+    ("window-taller-a-lot", &["Win+Ctrl+Shift+="]),
+    ("window-shorter-a-lot", &["Win+Ctrl+Shift+-"]),
+    ("minimize-window", &["Win+M"]),
+    ("minimize-all", &[]),
+    ("maximize-window", &["Win+Alt+F"]),
+    ("fullscreen", &["Win+F"]),
+    ("gaps", &["Win+Shift+Backspace"]),
+    ("toggle-bar", &["Win+Shift+Space"]),
     ("calendar", &["Win+Ctrl+Alt+D", "Win+Shift+C"]),
     ("clipboard", &["Win+Ctrl+V"]),
     ("overview", &["Win+Alt+Tab"]),
@@ -226,6 +297,19 @@ pub fn words(id: &str) -> &'static str {
         "force-quit" => "kill end-task terminate not-responding",
         id if id.starts_with(TO_DESKTOP) => "send virtual-desktop workspace",
         "desktop-last" => "back former previous virtual-desktop workspace",
+        id if id.starts_with("focus-") => "focus select switch move direction neighbour",
+        id if id.starts_with("swap-") => "swap exchange switch move tile direction neighbour",
+        id if id.starts_with("window-to-screen-") => "send monitor display",
+        id if resize_of(id).is_some() => "resize size grow shrink bigger smaller width height",
+        "maximize-window" => "fill full-width zoom restore",
+        "fullscreen" => "full-screen f11",
+        "gaps" => "gap margin space spacing tile tiling",
+        "toggle-bar" => "auto-hide topbar waybar panel",
+        "emoji" => "emojis smiley symbols kaomoji gif picker",
+        "magnify" | "magnify-off" => "zoom magnifier enlarge accessibility",
+        "notification-open" => "act invoke last latest",
+        "notification-dismiss" => "close last latest",
+        "notifications-clear" => "dismiss all clear",
         id if desktop_no(id).is_some() => "go switch virtual-desktop workspace",
         "next-output" => "speakers headphones audio device",
         "text" => "ocr copy-text extract-text ss-to-text read",
@@ -335,6 +419,53 @@ pub fn run_on(id: &str, fg: HWND) -> bool {
         "snap-right" => sys::snap::arrow(fg, sys::snap::Arrow::Right),
         "snap-up" => sys::snap::arrow(fg, sys::snap::Arrow::Up),
         "snap-down" => sys::snap::arrow(fg, sys::snap::Arrow::Down),
+        // Nothing that way: nothing happens, as when an arrow is pressed at the end of a list.
+        "focus-left" | "focus-right" | "focus-up" | "focus-down" => {
+            sys::arrange::focus(fg, way(c.id));
+        }
+        "swap-left" | "swap-right" | "swap-up" | "swap-down" => {
+            if let Err(why) = sys::arrange::swap(fg, way(c.id)) {
+                super::island::hint(icon::WARN, why);
+            }
+        }
+        id if id.starts_with("window-to-screen-") => match sys::arrange::to_screen(fg, way(id)) {
+            Ok(true) => {}
+            Ok(false) => super::island::hint(icon::PROJECT, "No screen lies that way"),
+            Err(why) => super::island::hint(icon::WARN, why),
+        },
+        id if resize_of(id).is_some() => {
+            let (dw, dh) = resize_of(id).unwrap_or_default();
+            if let Err(why) = sys::arrange::resize(fg, dw, dh) {
+                super::island::hint(icon::WARN, why);
+            }
+        }
+        "minimize-window" | "maximize-window" => match sys::arrange::held_back(fg) {
+            Some(why) => super::island::hint(icon::WARN, why),
+            None if c.id == "minimize-window" => sys::tasks::minimize(fg),
+            None => sys::arrange::toggle_filled(fg),
+        },
+        // What has the keyboard gets the key, as if it were pressed.
+        "fullscreen" => sys::keys::send(0, 0x7A),
+        // Windows' own, which have no other way in: its keys are sent.
+        "emoji" => sys::keys::send(WINKEY, 0xBE),
+        "magnify" => sys::keys::send(WINKEY, 0xBB),
+        "magnify-off" => sys::keys::send(WINKEY, 0x1B),
+        "gaps" => {
+            let on = !super::config::get().gaps;
+            super::settings::apply(|c| c.gaps = on);
+            super::island::hint(icon::GRID, if on { "Gaps around snapped windows" } else { "No gaps around snapped windows" });
+        }
+        "toggle-bar" => {
+            let hides = !super::config::get().bar_auto_hide;
+            super::settings::apply(|c| c.bar_auto_hide = hides);
+            super::island::hint(icon::WINDOW, if hides { "The top bar hides" } else { "The top bar stays" });
+        }
+        "notification-open" | "notification-dismiss" => {
+            if !notif::newest(c.id == "notification-open") {
+                super::island::hint(icon::BELL, "No notifications");
+            }
+        }
+        "notifications-clear" => notif::clear_all(),
         "close-window" if sys::tasks::is_task(fg) => sys::tasks::close(fg),
         "force-quit" => match app_name(fg).map(|n| (sys::tasks::force_quit(fg), n)) {
             Some((Ok(()), n)) => super::island::hint(icon::CLOSE, format!("{n} was ended")),
@@ -421,6 +552,35 @@ pub fn run_on(id: &str, fg: HWND) -> bool {
 }
 
 const TO_DESKTOP: &str = "window-to-desktop-";
+
+/// "swap-left" → left: the way a command about a direction goes.
+fn way(id: &str) -> sys::snap::Arrow {
+    match id.rsplit('-').next() {
+        Some("left") => sys::snap::Arrow::Left,
+        Some("right") => sys::snap::Arrow::Right,
+        Some("up") => sys::snap::Arrow::Up,
+        _ => sys::snap::Arrow::Down,
+    }
+}
+
+/// "window-wider-a-lot" → (300, 0): how much wider and taller a command makes the window in front, in pixels at 100%.
+/// Omarchy's steps: 100, a little 25, a lot 300. Pure.
+fn resize_of(id: &str) -> Option<(i32, i32)> {
+    let rest = id.strip_prefix("window-")?;
+    let (what, by) = match rest.split_once("-a-") {
+        Some((what, "little")) => (what, 25),
+        Some((what, "lot")) => (what, 300),
+        Some(_) => return None,
+        None => (rest, 100),
+    };
+    Some(match what {
+        "wider" => (by, 0),
+        "narrower" => (-by, 0),
+        "taller" => (0, by),
+        "shorter" => (0, -by),
+        _ => return None,
+    })
+}
 
 /// "desktop-3" → 2: the desktop a command goes to, counted from 0.
 fn desktop_no(id: &str) -> Option<usize> {
@@ -668,6 +828,21 @@ mod tests {
         assert!(bindings(&c).contains(&(p, "quit")));
         c.clipboard_history = false;
         assert!(!bindings(&c).iter().any(|b| b.1 == "clipboard"));
+    }
+
+    #[test]
+    fn a_command_says_which_way_and_how_far() {
+        assert_eq!(way("swap-left"), sys::snap::Arrow::Left);
+        assert_eq!(way("window-to-screen-up"), sys::snap::Arrow::Up);
+        assert_eq!(way("focus-down"), sys::snap::Arrow::Down);
+        assert_eq!(resize_of("window-wider"), Some((100, 0)));
+        assert_eq!(resize_of("window-shorter-a-little"), Some((0, -25)));
+        assert_eq!(resize_of("window-narrower-a-lot"), Some((-300, 0)));
+        assert_eq!(resize_of("window-to-desktop-3"), None);
+        assert_eq!(resize_of("window-to-screen-left"), None);
+        assert_eq!(COMMANDS.iter().filter(|c| resize_of(c.id).is_some()).count(), 12);
+        assert_eq!(desktop_no("desktop-10"), Some(9));
+        assert_eq!((desktop_no("desktop-next"), desktop_no("desktop"), desktop_no("desktop-0")), (None, None, None));
     }
 
     #[test]

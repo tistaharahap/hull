@@ -8,6 +8,13 @@ pub fn run(part: &str, args: &[String]) {
     util::with_mta(|| match part {
         "mode" => mode(),
         "tasks" => tasks(),
+        "arrange" => {
+            println!("windows that can be gone to (front to back), where each shows, and what lies each way:");
+            for l in sys::arrange::describe() {
+                println!("  {l}");
+            }
+            println!("desktops: {:?} (how many, which one is shown, counted from 0)", sys::desktops::read());
+        }
         "apps" => apps(args),
         "files" => files(),
         "search" => search(args),
@@ -37,7 +44,7 @@ pub fn run(part: &str, args: &[String]) {
             apps(&["10".to_string()]);
         }
         _ => {
-            eprintln!("unknown part '{part}'. Parts: mode tasks apps files search audio brightness status notify startup taskbars tray update all");
+            eprintln!("unknown part '{part}'. Parts: mode tasks arrange apps files search audio brightness status notify startup taskbars tray update all");
         }
     })
 }
