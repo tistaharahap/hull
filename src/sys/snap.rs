@@ -62,19 +62,93 @@ pub fn work_area(hwnd: HWND) -> RECT {
     }
 }
 
-/// Places `hwnd` in `zone` of its monitor. A maximized window is restored first (a maximized window ignores its position).
-pub fn snap(hwnd: HWND, zone: Zone) {
+/// `r` with the gap taken off: all of it at a side that is at the edge of `work`, half of it at a side that meets another
+/// zone, so that windows are as far from each other as from the screen's edge. Pure.
+pub fn with_gap(r: RECT, work: RECT, gap: i32) -> RECT {
+    let (near, far) = (gap / 2, gap - gap / 2);
+    let g = RECT {
+        left: r.left + if r.left <= work.left { gap } else { far },
+        top: r.top + if r.top <= work.top { gap } else { far },
+        right: r.right - if r.right >= work.right { gap } else { near },
+        bottom: r.bottom - if r.bottom >= work.bottom { gap } else { near },
+    };
+    // A gap that leaves next to nothing of the zone is not taken off.
+    if g.right - g.left < 40 || g.bottom - g.top < 40 { r } else { g }
+}
+
+/// The gap around snapped windows, in pixels at 100% (0: none).
+static GAP: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+/// The windows Hull snapped: which zone, and where that put them. One that was moved since is no longer snapped.
+static SNAPPED: std::sync::Mutex<Vec<(isize, Zone, RECT)>> = std::sync::Mutex::new(Vec::new());
+
+/// Sets the gap around snapped windows (pixels at 100%). The windows that are still where Hull snapped them are placed
+/// again at once.
+pub fn set_gap(gap: i32) {
+    if GAP.swap(gap, std::sync::atomic::Ordering::Relaxed) == gap {
+        return;
+    }
+    let all: Vec<(isize, Zone, RECT)> = SNAPPED.lock().map(|mut s| std::mem::take(&mut *s)).unwrap_or_default();
+    for (h, zone, was) in all {
+        let h = HWND(h as *mut _);
+        if unsafe { IsWindow(Some(h)).as_bool() && !IsIconic(h).as_bool() && !IsZoomed(h).as_bool() } && near(visible(h), was) {
+            snap(h, zone);
+        }
+    }
+}
+
+/// Two windows traded places (`arrange::swap`): what is known of where each was snapped goes with the place.
+pub fn traded(a: HWND, b: HWND) {
+    if let Ok(mut s) = SNAPPED.lock() {
+        for x in s.iter_mut() {
+            x.0 = if x.0 == a.0 as isize {
+                b.0 as isize
+            } else if x.0 == b.0 as isize {
+                a.0 as isize
+            } else {
+                x.0
+            };
+        }
+    }
+}
+
+fn near(a: RECT, b: RECT) -> bool {
+    [(a.left, b.left), (a.top, b.top), (a.right, b.right), (a.bottom, b.bottom)].iter().all(|(x, y)| (x - y).abs() <= 2)
+}
+
+/// Where a window shows: its frame without the invisible border around it.
+pub fn visible(hwnd: HWND) -> RECT {
+    let mut outer = RECT::default();
+    unsafe {
+        let _ = GetWindowRect(hwnd, &mut outer);
+        let mut visible = outer;
+        let _ = DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut visible as *mut _ as *mut _, std::mem::size_of::<RECT>() as u32);
+        visible
+    }
+}
+
+/// Makes a window show at `target`. One that fills its screen or is minimized is restored first (such a window ignores its
+/// position).
+pub fn place(hwnd: HWND, target: RECT) {
     unsafe {
         if IsZoomed(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
-        let target = zone_rect(work_area(hwnd), zone);
         let mut outer = RECT::default();
         let _ = GetWindowRect(hwnd, &mut outer);
-        let mut visible = outer;
-        let _ = DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut visible as *mut _ as *mut _, std::mem::size_of::<RECT>() as u32);
-        let r = outer_for(target, outer, visible);
+        let r = outer_for(target, outer, visible(hwnd));
         let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+}
+
+/// Places `hwnd` in `zone` of its monitor, with the gap around it when there is one.
+pub fn snap(hwnd: HWND, zone: Zone) {
+    let work = work_area(hwnd);
+    let gap = GAP.load(std::sync::atomic::Ordering::Relaxed) * crate::ui::gdi::dpi(hwnd) / 96;
+    let target = with_gap(zone_rect(work, zone), work, gap);
+    place(hwnd, target);
+    if let Ok(mut s) = SNAPPED.lock() {
+        s.retain(|x| x.0 != hwnd.0 as isize && unsafe { IsWindow(Some(HWND(x.0 as *mut _))).as_bool() });
+        s.push((hwnd.0 as isize, zone, target));
     }
 }
 
@@ -223,6 +297,21 @@ mod tests {
         assert_eq!(a.right, b.left);
         assert_eq!(b.right, c.left);
         assert_eq!(c.right, 1920);
+    }
+
+    #[test]
+    fn a_gap_is_as_wide_between_windows_as_at_the_edge() {
+        let work = RECT { left: 0, top: 0, right: 1920, bottom: 1040 };
+        let left = with_gap(zone_rect(work, Zone(0.0, 0.0, 0.5, 1.0)), work, 10);
+        let right = with_gap(zone_rect(work, Zone(0.5, 0.0, 0.5, 1.0)), work, 10);
+        assert_eq!(left, RECT { left: 10, top: 10, right: 955, bottom: 1030 });
+        assert_eq!(right, RECT { left: 965, top: 10, right: 1910, bottom: 1030 });
+        assert_eq!(right.left - left.right, 10);
+        // An odd one too.
+        let (a, b) = (with_gap(zone_rect(work, Zone(0.0, 0.0, 0.5, 0.5)), work, 7), with_gap(zone_rect(work, Zone(0.0, 0.5, 0.5, 0.5)), work, 7));
+        assert_eq!((a.top, b.top - a.bottom, work.bottom - b.bottom), (7, 7, 7));
+        // None: the zone as it is.
+        assert_eq!(with_gap(zone_rect(work, Zone(0.5, 0.0, 0.5, 1.0)), work, 0), RECT { left: 960, top: 0, right: 1920, bottom: 1040 });
     }
 
     #[test]

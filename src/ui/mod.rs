@@ -1107,6 +1107,7 @@ pub fn apply_config(c: &config::Config, first: bool) {
     }
     quick::apply_state(c);
     sys::keys::set_chords(&commands::bindings(c).iter().map(|b| b.0).collect::<Vec<_>>());
+    sys::snap::set_gap(if c.gaps { c.gap as i32 } else { 0 });
     apply_trackpad(c);
     // Pinned apps (their logos), and Do not disturb as the settings say.
     taskbar::pins_changed();

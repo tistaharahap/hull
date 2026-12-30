@@ -117,6 +117,8 @@ pub const TRAY_OPTS: [&str; 3] = ["Windows' choice", "On the bar", "Behind arrow
 const DELAYS: [u32; 4] = [200, 500, 1000, 2000];
 const SIZES: [u32; 4] = [90, 100, 110, 120];
 const CLIP_ITEMS: [u32; 5] = [50, 100, 200, 500, 1000];
+/// The gaps around snapped windows that Settings offers (the file takes any up to 64).
+const GAPS: [u32; 6] = [4, 8, 12, 16, 24, 32];
 /// Minutes before an appointment; 0: never.
 const REMIND: [u32; 5] = [0, 5, 10, 15, 30];
 /// What the island shows, each a switch: "island_" and its id among `config::ISLAND_SHOWS`.
@@ -258,6 +260,7 @@ pub fn toggle_value(c: &Config, key: &str, sign_in: bool) -> bool {
         "dock_attention" => c.dock_attention,
         "wallpaper_colours" => c.wallpaper_colours,
         "search_everywhere" => c.search_everywhere,
+        "gaps" => c.gaps,
         k => k.strip_prefix("island_").is_some_and(|i| c.island_shows(i)),
     }
 }
@@ -289,6 +292,7 @@ pub fn flip(c: &mut Config, key: &str) {
         "dock_attention" => &mut c.dock_attention,
         "wallpaper_colours" => &mut c.wallpaper_colours,
         "search_everywhere" => &mut c.search_everywhere,
+        "gaps" => &mut c.gaps,
         k => {
             let Some(id) = k.strip_prefix("island_") else { return };
             // Always in the same order: a switch turned twice changes nothing.
@@ -331,6 +335,7 @@ pub fn seg_options(key: &str) -> &'static [&'static str] {
         "remind" => &["Never", "5 min", "10 min", "15 min", "30 min"],
         "clipboard_days" => &["1 day", "1 week", "1 month", "1 year", "Always"],
         "key_set" => &["Windows", "Omarchy"],
+        "gap" => &["4", "8", "12", "16", "24", "32"],
         _ => &[],
     }
 }
@@ -385,6 +390,7 @@ pub fn seg_value(c: &Config, key: &str) -> usize {
         "search_web" => config::ENGINES.iter().position(|e| e.0 == c.search_web).map(|i| i + 1).unwrap_or(0),
         "fahrenheit" => c.fahrenheit as usize,
         "key_set" => commands::KEY_SETS.iter().position(|s| s.0 == c.key_set).unwrap_or(0),
+        "gap" => nearest(c.gap, &GAPS),
         "remind" => nearest(c.remind, &REMIND),
         "clipboard_items" => nearest(c.clipboard_items, &CLIP_ITEMS),
         // "Always" is not near to a day.
@@ -419,6 +425,7 @@ pub fn set_seg(c: &mut Config, key: &str, i: usize) {
         "search_web" => c.search_web = if i == 0 { "off" } else { config::ENGINES[(i - 1).min(3)].0 }.into(),
         "fahrenheit" => c.fahrenheit = i == 1,
         "key_set" => c.key_set = commands::KEY_SETS[i.min(commands::KEY_SETS.len() - 1)].0.into(),
+        "gap" => c.gap = GAPS[i.min(GAPS.len() - 1)],
         "remind" => c.remind = REMIND[i.min(4)],
         "clipboard_items" => c.clipboard_items = CLIP_ITEMS[i.min(4)],
         "clipboard_days" => c.clipboard_days = CLIP_DAYS[i.min(4)],
@@ -789,6 +796,11 @@ pub fn rows(page: usize, dock: bool, c: &Config, st: &State, pins: &[String]) ->
             v.push(seg("picker_format", "Preferred format", "How a colour is written beside the pointer while you pick, and how a click copies it. Win+Shift+C starts picking.", "color picker dropper eyedropper hex rgb rgba oklch hsl copy"));
             v.push(seg("picker_left", "Left click", "On the colour you want. Copy: it is on the clipboard in the preferred format, and nothing opens. Show all: a small window with every format. Enter and Space do the same. With Shift held, the colour is kept and you go on picking; the next click is for all of them.", "color picker dropper click copy window format"));
             v.push(seg("picker_right", "Right click", "On the colour you want. Show all: a small window with every format, to copy any of them. Esc always cancels.", "color picker dropper click window format"));
+            v.push(Row::Head("Windows"));
+            v.push(toggle("gaps", "Gaps around snapped windows", "A window that Hull snaps to a half, a quarter or another zone keeps this far from the screen's edges and from the window beside it. Windows that are snapped now move at once.", "gap gaps margin space spacing snap tile tiling windows"));
+            if c.gaps {
+                v.push(seg("gap", "Gap width", "In pixels, at 100% scaling. The settings file takes any number up to 64.", "gap gaps margin space spacing width size pixels snap"));
+            }
             v
         }
         P_KEYS => {
@@ -933,7 +945,8 @@ pub fn pretty_program(p: &str) -> String {
 mod tests {
     use super::*;
 
-    const SETTINGS: [&str; 77] = [
+    const SETTINGS: [&str; 79] = [
+        "gaps", "gap",
         "limit_emails", "dock_attention", "wallpaper_colours", "glass", "search_everywhere", "search_web", "fahrenheit", "remind", "island_timer", "island_event", "island_in-use", "island_media", "island_codes", "island_shots", "island_agents",
         "accent", "background", "foreground", "icon_color", "font", "mono_font", "text_size", "clock_24h", "corners", "reduce_motion", "dock_edge", "dock_auto_hide", "dock_delay", "dock_reserve", "dock_style", "dock_align",
         "dock_all_monitors", "dock_windows", "dock_apps", "dock_hide_minimized", "dock_shelf", "dock_shelf_keep", "dock_size", "dock_magnify", "dock_previews", "dock_preview_minimized", "start_button", "tray", "bar_edge", "bar_auto_hide", "bar_delay", "bar_reserve", "bar_style", "bar_size", "bar_all_monitors", "dnd", "note_pos",

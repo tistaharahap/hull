@@ -633,9 +633,23 @@ fn nearest(made: &[i64], when: i64) -> Option<usize> {
     made.iter().map(|m| m.abs_diff(when)).enumerate().filter(|(_, d)| *d <= APART).min_by_key(|(_, d)| *d).map(|(i, _)| i)
 }
 
-/// Clears them all (the command line).
+/// Clears them all (the command line, a key).
 pub fn clear_all() {
+    super::popup::clear();
     dismiss(None);
+}
+
+/// The newest notification, by a key: opened as a click on its card opens it, or (`open` false) dismissed. Returns false
+/// when there is none.
+pub fn newest(open_it: bool) -> bool {
+    let Some(it) = with_app(|a| a.notif.items.first().cloned()).flatten() else { return false };
+    super::popup::clear();
+    if open_it {
+        open(&it);
+    } else {
+        dismiss(Some(it.id));
+    }
+    true
 }
 
 /// Dismisses one notification (`Some(id)`) or all: gone from the panel at once, and removed from Windows' list where it
