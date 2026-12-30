@@ -29,6 +29,7 @@ const fn cmd(group: &'static str, id: &'static str, label: &'static str, icon: &
 
 const OPEN: &str = "Open";
 const APPS: &str = "Apps and sites";
+const EDIT: &str = "Copy and paste";
 const WIN: &str = "Windows";
 const DOCK: &str = "Dock apps";
 const SWITCH: &str = "Switches";
@@ -37,7 +38,7 @@ const CAPTURE: &str = "Capture";
 const HULL: &str = "Hull";
 const POWER: &str = "Power";
 
-pub const COMMANDS: [Command; 146] = [
+pub const COMMANDS: [Command; 150] = [
     cmd(OPEN, "search", "Search", icon::SEARCH, &["Win", "Win+S", "Win+R"]),
     cmd(OPEN, "commands", "Search commands", icon::SEARCH, &[]),
     cmd(OPEN, "control", "Control centre", icon::CONTROLS, &["Win+A"]),
@@ -76,6 +77,11 @@ pub const COMMANDS: [Command; 146] = [
     cmd(APPS, "open-maps", "Open maps", icon::WINDOW, &[]),
     cmd(APPS, "open-x", "Open X", icon::WINDOW, &[]),
     cmd(APPS, "open-youtube", "Open YouTube", icon::PLAY, &[]),
+    // The app in front gets its own keys for these (`edit_keys`): for a hand that is used to them under Win.
+    cmd(EDIT, "copy", "Copy", icon::CLIPBOARD, &[]),
+    cmd(EDIT, "paste", "Paste", icon::CLIPBOARD, &[]),
+    cmd(EDIT, "cut", "Cut", icon::CLIPBOARD, &[]),
+    cmd(EDIT, "select-all", "Select all", icon::CLIPBOARD, &[]),
     cmd(WIN, "desktop", "Show desktop", icon::DESKTOP, &["Win+D"]),
     cmd(WIN, "minimize-all", "Minimize all windows", icon::MINIMIZE, &["Win+M"]),
     cmd(WIN, "snap", "Snap layouts", icon::WINDOW, &["Win+Z"]),
@@ -198,7 +204,7 @@ pub const KEY_SETS: [(&str, &str); 2] = [("windows", "Windows"), ("omarchy", "Om
 /// Omarchy's keys (its manual's hotkeys, Super being Win), for the commands that differ from Windows' own: `[]` is a
 /// command with no key there. A command that is not listed keeps the keys of its row. What Omarchy has and Hull does not
 /// (tiling, groups, the scratchpad) has no line, and what Windows itself answers (Win+L, Win+Shift+S) is left to it.
-const OMARCHY: [(&str, &[&str]); 111] = [
+const OMARCHY: [(&str, &[&str]); 115] = [
     ("search", &["Win", "Win+Space", "Win+S", "Win+R"]),
     ("commands", &["Win+Alt+Space"]),
     ("control", &["Win+Ctrl+O"]),
@@ -222,6 +228,10 @@ const OMARCHY: [(&str, &[&str]); 111] = [
     ("open-photos", &["Win+Shift+P"]),
     ("open-x", &["Win+Shift+X"]),
     ("open-youtube", &["Win+Shift+Y"]),
+    ("copy", &["Win+C"]),
+    ("paste", &["Win+V"]),
+    ("cut", &["Win+X"]),
+    ("select-all", &["Win+A"]),
     ("emoji", &["Win+Ctrl+E"]),
     ("magnify", &["Win+Ctrl+Z"]),
     ("magnify-off", &["Win+Ctrl+Alt+Z"]),
@@ -453,6 +463,11 @@ pub fn run_on(id: &str, fg: HWND) -> bool {
             super::opening::uri("ms-settings:");
         }
         id if id.starts_with("open-") => super::opening::slot(&id[5..]),
+        "copy" | "paste" | "cut" | "select-all" => {
+            let exe = sys::tasks::program_of(fg).map(|p| p.1).unwrap_or_default();
+            let (mods, key) = edit_keys(c.id, is_terminal(&exe, &crate::util::class_name(fg)));
+            sys::keys::send(mods, key);
+        }
         "desktop" => super::show_desktop(),
         "minimize-all" => {
             let done = sys::tasks::minimize_all();
@@ -596,6 +611,29 @@ pub fn run_on(id: &str, fg: HWND) -> bool {
 }
 
 const TO_DESKTOP: &str = "window-to-desktop-";
+
+/// Whether a window is a terminal's, by its program and its class: there Ctrl+C stops what runs, and copying is
+/// Ctrl+Shift+C. Pure.
+pub fn is_terminal(exe: &str, class: &str) -> bool {
+    const PROGRAMS: [&str; 15] = [
+        "windowsterminal.exe", "wt.exe", "conhost.exe", "openconsole.exe", "alacritty.exe", "wezterm-gui.exe", "wezterm.exe", "kitty.exe", "mintty.exe", "hyper.exe", "tabby.exe", "ghostty.exe", "rio.exe", "warp.exe", "wsl.exe",
+    ];
+    let name = crate::util::file_name(exe).to_ascii_lowercase();
+    PROGRAMS.contains(&name.as_str()) || matches!(class, "CASCADIA_HOSTING_WINDOW_CLASS" | "ConsoleWindowClass" | "mintty")
+}
+
+/// The keys an app has for copying, pasting, cutting and selecting all: Ctrl and a letter, with Shift for the first two in
+/// a terminal. Pure.
+fn edit_keys(id: &str, terminal: bool) -> (u32, u16) {
+    match id {
+        "copy" if terminal => (CTRL | SHIFT, 0x43),
+        "paste" if terminal => (CTRL | SHIFT, 0x56),
+        "copy" => (CTRL, 0x43),
+        "paste" => (CTRL, 0x56),
+        "cut" => (CTRL, 0x58),
+        _ => (CTRL, 0x41),
+    }
+}
 
 /// "swap-left" → left: the way a command about a direction goes.
 fn way(id: &str) -> sys::snap::Arrow {
@@ -872,6 +910,19 @@ mod tests {
         assert!(bindings(&c).contains(&(p, "quit")));
         c.clipboard_history = false;
         assert!(!bindings(&c).iter().any(|b| b.1 == "clipboard"));
+    }
+
+    #[test]
+    fn a_terminal_copies_with_shift() {
+        assert!(is_terminal(r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.2_x64__8wekyb3d8bbwe\WindowsTerminal.exe", "CASCADIA_HOSTING_WINDOW_CLASS"));
+        assert!(is_terminal(r"C:\Windows\System32\conhost.exe", "") && is_terminal("", "ConsoleWindowClass") && is_terminal(r"C:\Tools\Alacritty.EXE", "Window Class"));
+        assert!(!is_terminal(r"C:\Windows\notepad.exe", "Notepad") && !is_terminal("", ""));
+        assert_eq!(edit_keys("copy", false), (CTRL, 0x43));
+        assert_eq!(edit_keys("copy", true), (CTRL | SHIFT, 0x43));
+        assert_eq!(edit_keys("paste", true), (CTRL | SHIFT, 0x56));
+        assert_eq!((edit_keys("cut", true), edit_keys("select-all", true)), ((CTRL, 0x58), (CTRL, 0x41)));
+        // The same bits as the keyboard layer's, which sends them.
+        assert_eq!((ALT, CTRL, SHIFT, WINKEY), (sys::keys::ALT, sys::keys::CTRL, sys::keys::SHIFT, sys::keys::WIN));
     }
 
     #[test]
