@@ -140,6 +140,9 @@ three_finger_click = "search"         # none, search, notifications, control, ca
 four_finger_click = "notifications"   # desktop-next, desktop-previous, play, next, previous, volume-up, volume-down
 three_finger_left = "switch-windows"  # swipes: also _right, _up, _down, and four_finger_...
 
+[screen_corners]         # the pointer pushed into a corner of a screen: any of the trackpad's, above
+top_left = "overview"    # also top_right, bottom_left, bottom_right; "none" = nothing
+
 [keys]                   # only what differs from the defaults
 calendar = ["Win+C"]
 
@@ -181,7 +184,7 @@ The Settings window has eleven pages:
 | Weather and calendar | The weather's place, your calendars and reminders; where weather, the next event, the timer and the to-do list show |
 | AI limits | The accounts whose plan limits show: add, connect or remove them, and whether whole email addresses show |
 | Search and tools | What search finds, the clipboard history, the colour picker |
-| Shortcuts | The trackpad's taps and swipes, and every command's keys |
+| Shortcuts | The trackpad's taps and swipes, the screen's corners, and every command's keys |
 | System | What Hull replaces, starting at sign-in, the `hull` command, restart and quit |
 | Updates and about | Updates, and the settings file |
 
@@ -420,7 +423,8 @@ With Omarchy's keys:
 | Win+W, Win+Q | Close the window in front |
 | Win+1 to 0 | Go to that desktop (it is made if it is not there) |
 | Win+Shift+1 to 0 | Take the window in front there |
-| Win+Tab, Win+Shift+Tab, Win+Ctrl+Tab | The next desktop, the previous one, the one you were on before |
+| Win+Tab | Task View: every window of this desktop, and the desktops |
+| Win+Ctrl+Tab | The desktop you were on before |
 | Win+arrows | Go to the window that way |
 | Win+Shift+arrows | Swap places with it |
 | Win+Ctrl+Shift+arrows | The window in front to the screen that way |
@@ -445,9 +449,10 @@ With Omarchy's keys:
 | Win+Ctrl+T, Win+Ctrl+I | The next theme, keep awake |
 | Win+Shift+C | Calendar |
 
-What Windows' keys did there moves: apps on the dock are Win+Ctrl+1 to 9, snapping to a half is Win+Alt+arrows, Task View
-is Win+Alt+Tab, and snap layouts stay on Win+Z. Omarchy's keys for tiling, groups, the scratchpad and its menus have
-nothing in Hull and do nothing.
+What Windows' keys did there moves: apps on the dock are Win+Ctrl+1 to 9, snapping to a half is Win+Alt+arrows, and
+snap layouts stay on Win+Z. Task View keeps Win+Tab, which in Omarchy is the next desktop: the next and the previous
+desktop have no key until you give them one (Win+1 to 0 go to a desktop, and Task View shows them all). Omarchy's keys
+for tiling, groups, the scratchpad and its menus have nothing in Hull and do nothing.
 
 ### Windows by key
 
@@ -494,6 +499,39 @@ Settings > Shortcuts changes each of them. Windows' own actions for those finger
 when it stops (Explorer is told to read the settings again each time). With Nothing for all four ways of as many fingers,
 those swipes are Windows' again. Hull needs a precision trackpad that reports at least three fingers at once; with another
 one, Windows keeps its gestures.
+
+## Task View and the screen's corners
+
+Task View (Win+Tab, a swipe up, or the pointer pushed into the top left corner of a screen) shows every window of this
+desktop as a live picture, near where the window is on the screen: one on the left stays on the left. All of a screen's
+pictures are as much of their windows as each other, so a large window stays the larger one, and each has its name under
+it. Windows that lie in one place (each filling the screen) go in even rows instead. Each screen shows its own windows;
+minimized ones are a row of names at the bottom. The desktop is behind, dimmed, and the bar and the dock stay where they
+are.
+
+| In Task View | |
+|---|---|
+| Click a picture, or arrows and Enter | Go to that window. Tab and Shift+Tab go through them in turn |
+| The cross on a picture, a middle click, Delete | Close that window |
+| Letters | Only the windows with that in their name or their program's stay bright. Backspace takes a letter back, Esc all |
+| Drag a picture onto a desktop at the top | The window goes there, and you stay. Onto the plus: to a new desktop |
+| Click a desktop | Go there |
+| The plus | A new desktop |
+| Esc, Win+Tab, a click beside the windows | Close Task View |
+
+The desktops along the top are small live pictures of each, with the windows on them. A window of an app that runs as
+administrator is moved by going there with it, as Windows lets Hull move none of those from afar.
+
+Opened by a key, Task View is there at once and gone at once. Opened by the pointer or the fingers, the windows fly out
+from where they are (a quarter of a second) and back, the one you picked on top. With Windows' "Animation effects" off
+nothing flies.
+
+**Screen corners.** Settings > Shortcuts > Screen corners (or `[screen_corners]` in the file) says what each of the four
+corners does when the pointer is pushed into it: anything a swipe can do, or nothing. The top left corner comes with Task
+View, the others with nothing. A corner does it at once, with no wait, and then nothing more until the pointer has left
+it; the same corner again closes what it opened. Only the very corner counts (two pixels), and only one the pointer can
+go no farther from: with two screens side by side, the corners between them do nothing, as the pointer only passes there.
+A corner is quiet while a mouse button is held (something is being dragged), and on a screen a full-screen app covers.
 
 ## The hull command
 
@@ -829,7 +867,7 @@ Explorer keeps running hidden (Store apps need it on Windows Home). Beside it, t
 | Notification banners | Moved off the screen as they appear (`sys/shell_hide.rs`); pop-ups show them |
 | Volume and media pop-up | The volume and media keys are Hull's (`Out::Media`); the island shows the level |
 | Snap bar and snap flyout | Off while Hull runs (`EnableSnapBar`, `EnableSnapAssistFlyout`, put back on exit and by `hull --restore`); dragging a window to the top shows Hull's snap layouts |
-| Task View (Win+Tab) | Hull's Task View: live previews, the virtual desktops, close buttons |
+| Task View (Win+Tab) | Hull's Task View: every window live and near its place, the virtual desktops along the top (drop a window on one), close buttons; also from a corner of the screen |
 | Quick-link menu (Win+X) | Hull's menu, also on a right click of the dock's start button. Windows' letters work (shown at the right): Win+X, U, R restarts. Hull settings (H) and Quit Hull (Q), which brings Windows' taskbar back, are at its end |
 | Search (Win+S) | The search palette |
 | Alt+Tab | Hull's switcher, with live previews (DWM thumbnails). While it is open: letters narrow it, 1 to 9 go to a card, Delete closes the chosen window. What is typed goes nowhere else, not even to the log |
