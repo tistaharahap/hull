@@ -1841,7 +1841,8 @@ fn desktops() {
         let came = wait_until(1500, || with(at));
         let none = sys::desktops::carry(h, n);
         check("a window is taken to another desktop and back", went && came && none.is_err(), format!("{n} desktops; there {there:?} {went}, back {back:?} {came}, to one that is not there {none:?}"));
-        // Without a window: the keyboard does not stay with the one left behind, and is its again on the way back.
+        // Without a window: the keyboard does not stay with the one left behind, and is with a window of this desktop again
+        // on the way back.
         println!("Explorer says of the desktops itself: {:?}", sys::desktops::asked());
         sys::tasks::activate(h);
         let ready = wait_until(1500, || unsafe { GetForegroundWindow() } == h);
@@ -1853,13 +1854,17 @@ fn desktops() {
             !f.is_invalid() && f != h && !sys::tasks::is_cloaked(f)
         });
         let came = sys::desktops::go_now(at, false);
-        let again = wait_until(1500, || unsafe { GetForegroundWindow() } == h);
+        // Windows chooses the window: the one it last saw with the keyboard there, which need not be the one in front.
+        let again = wait_until(1500, || {
+            let f = unsafe { GetForegroundWindow() };
+            !f.is_invalid() && !sys::tasks::is_cloaked(f) && (f == h || sys::tasks::is_task(f))
+        });
         let with = unsafe { GetForegroundWindow() };
-        println!("the test window is {:?}; the keyboard is with {:?} ({}, {}), cloaked {}", h.0, with.0, exe_of(with), util::class_name(with), sys::tasks::is_cloaked(with));
+        println!("back, the keyboard is with {} ({})", if with == h { "the test window".to_string() } else { exe_of(with) }, util::class_name(with));
         check(
             "a desktop is gone to, and the keyboard with it",
             ready && went && let_go && came && again,
-            format!("the window had the keyboard {ready}; there {went} in {took} ms, the keyboard left it {let_go}; back {came}, the keyboard is its again {again}"),
+            format!("the window had the keyboard {ready}; there {went} in {took} ms, the keyboard left it {let_go}; back {came}, the keyboard is with a window that is shown {again}"),
         );
         // One that is not there is made, after the last one. Explorer itself can take it away again; the keys cannot.
         if sys::desktops::asked().is_ok() && n < sys::desktops::MOST {
