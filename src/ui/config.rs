@@ -166,6 +166,9 @@ pub struct Config {
     pub four_click: String,
     /// What swipes with them do, in the order of `SWIPES`.
     pub swipes: [String; SWIPES.len()],
+    // [screen_corners]
+    /// What the pointer in a corner of a screen does, in the order of `SCREEN_CORNERS`: see `GESTURES`.
+    pub screen_corners: [String; SCREEN_CORNERS.len()],
     // [open]
     /// What the keys that open an app or a site open, in the order of `OPENS`.
     pub opens: [String; OPENS.len()],
@@ -254,6 +257,28 @@ pub const SWIPES: [Swipe; 8] = [
     swipe("four_right", "four_finger_right", "Four fingers right", 4, Dir::Right, "desktop-previous"),
     swipe("four_up", "four_finger_up", "Four fingers up", 4, Dir::Up, "overview"),
     swipe("four_down", "four_finger_down", "Four fingers down", 4, Dir::Down, "desktop"),
+];
+
+/// A corner of a screen: the setting's name, its key in the file (`[screen_corners]`), its name among the settings, where it is
+/// (right, bottom), and what the pointer there does at first.
+pub struct Corner {
+    pub key: &'static str,
+    pub toml: &'static str,
+    pub label: &'static str,
+    pub right: bool,
+    pub bottom: bool,
+    pub comes: &'static str,
+}
+
+const fn corner(key: &'static str, toml: &'static str, label: &'static str, right: bool, bottom: bool, comes: &'static str) -> Corner {
+    Corner { key, toml, label, right, bottom, comes }
+}
+
+pub const SCREEN_CORNERS: [Corner; 4] = [
+    corner("corner_top_left", "top_left", "Top left", false, false, "overview"),
+    corner("corner_top_right", "top_right", "Top right", true, false, "none"),
+    corner("corner_bottom_left", "bottom_left", "Bottom left", false, true, "none"),
+    corner("corner_bottom_right", "bottom_right", "Bottom right", true, true, "none"),
 ];
 
 /// Something a key opens: a program, a file, an address or an app by its name, set by the user.
@@ -659,6 +684,7 @@ impl Default for Config {
             three_click: "search".into(),
             four_click: "notifications".into(),
             swipes: SWIPES.map(|s| s.comes.into()),
+            screen_corners: SCREEN_CORNERS.map(|k| k.comes.into()),
             opens: OPENS.map(|o| o.comes.into()),
             gaps: false,
             gap: 8,
@@ -775,6 +801,7 @@ pub fn reset_page(c: &mut Config, page: &str) -> bool {
             c.three_click = d.three_click;
             c.four_click = d.four_click;
             c.swipes = d.swipes;
+            c.screen_corners = d.screen_corners;
         }
         "notifications" => {
             c.dnd = d.dnd;
@@ -998,6 +1025,10 @@ impl Config {
         o += &format!("three_finger_click = {}\nfour_finger_click = {}\n", q(&self.three_click), q(&self.four_click));
         for (s, v) in SWIPES.iter().zip(&self.swipes) {
             o += &format!("{} = {}\n", s.toml, q(v));
+        }
+        o += "\n[screen_corners]\n# What the pointer does when it reaches a corner of a screen: any of the trackpad's, above. \"none\" = nothing.\n";
+        for (k, v) in SCREEN_CORNERS.iter().zip(&self.screen_corners) {
+            o += &format!("{} = {}\n", k.toml, q(v));
         }
         o += "\n[open]\n# What the commands open-terminal, open-browser and so on open: a program (with what it is started with), a file, an\n# address, or an app by its name. \"\" = nothing; the browser is then the default one.\n";
         for (s, v) in OPENS.iter().zip(&self.opens) {
@@ -1239,6 +1270,11 @@ impl Config {
                 ("trackpad", k) if GESTURES.iter().any(|g| g.0 == s) => {
                     if let Some(i) = SWIPES.iter().position(|w| w.toml == k) {
                         c.swipes[i] = s;
+                    }
+                }
+                ("screen_corners", k) if GESTURES.iter().any(|g| g.0 == s) => {
+                    if let Some(i) = SCREEN_CORNERS.iter().position(|w| w.toml == k) {
+                        c.screen_corners[i] = s;
                     }
                 }
                 _ => {}
@@ -1543,6 +1579,7 @@ mod tests {
         (c.dock_hide_minimized, c.dock_preview_minimized) = (true, true);
         c.three_click = "control".into();
         c.swipes[3] = "volume-down".into();
+        c.screen_corners[1] = "notifications".into();
         c.corners = "round".into();
         c.keep_awake = true;
         c.airplane = true;

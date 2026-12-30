@@ -243,6 +243,7 @@ pub fn sync() {
     super::taskbar::sync_screens();
     super::topbar::sync_screens();
     super::autohide::screen_changed();
+    super::corners::place();
 }
 
 /// A bar or dock window was used: a panel it opens goes to its screen.

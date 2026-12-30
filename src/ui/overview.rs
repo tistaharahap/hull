@@ -634,7 +634,7 @@ fn open_with(motion: bool) {
     crate::log!("task view: {} screens, {} windows here, moving: {motion}", screens.len(), with_app(|a| a.overview.wins.len()).unwrap_or(0));
 }
 
-/// The bars and the edges that bring hidden ones back stay over the view, as over any window.
+/// The bars, the edges that bring hidden ones back and the screen's corners stay over the view, as over any window.
 fn bars_over() {
     let bars: Vec<HWND> = with_app(|a| a.taskbar.views.iter().map(|v| v.hwnd).chain(a.topbar.views.iter().map(|v| v.hwnd)).chain([a.taskbar.hwnd, a.topbar.hwnd, a.island.hwnd]).collect()).unwrap_or_default();
     for h in bars {
@@ -645,6 +645,7 @@ fn bars_over() {
         }
     }
     super::autohide::screen_changed();
+    super::corners::place();
 }
 
 /// Closes it at once.

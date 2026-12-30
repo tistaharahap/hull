@@ -31,6 +31,7 @@ pub mod item_menu;
 pub mod codes;
 pub mod commands;
 pub mod config;
+pub mod corners;
 pub mod draw;
 pub mod extras;
 pub mod film;
@@ -380,6 +381,7 @@ pub fn run(opts: Options) {
     clipboard::start(clipboard::trying_out() || opts.use_config && opts.quit_after.is_none() && !std::env::args().any(|a| a == "--shots"));
     extras::start(opts.use_config && opts.quit_after.is_none() && !std::env::args().any(|a| a == "--shots"));
     shelf::start(opts.use_config && opts.quit_after.is_none() && !std::env::args().any(|a| a == "--shots"));
+    corners::start(opts.use_config && opts.quit_after.is_none() && !film::on() && !std::env::args().any(|a| a == "--shots"));
     let clip_on = hears_copies(&config::get());
     sys::clip::listen(tb_hwnd, clip_on);
     drop::register(tb_hwnd);
@@ -1067,6 +1069,7 @@ pub fn apply_config(c: &config::Config, first: bool) {
         was != (a.dock_reveal.enabled, a.bar_reveal.enabled)
     })
     .unwrap_or(false);
+    corners::place();
     thread_local! {
         static LAST_SIZE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     }
@@ -1327,8 +1330,8 @@ pub fn fullscreen_check() {
     taskbar::set_fullscreen(full);
     topbar::set_fullscreen(full);
     // A game in front keeps its screen edges: no strips there.
-    let c = config::get();
     autohide::set_fullscreen(full);
-    let _ = c;
     autohide::screen_changed();
+    corners::set_fullscreen(full);
+    corners::place();
 }

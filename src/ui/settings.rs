@@ -866,12 +866,13 @@ fn pick_menu(key: &'static str) {
     let now = model::pick_value(&config::get(), key);
     let e = GESTURES.iter().enumerate().map(|(i, g)| Entry::choice(i as u32 + 1, commands::find(g.0).map(|c| c.icon).unwrap_or(icon::CLOSE), g.1, g.0 == now)).collect();
     let swipe = config::SWIPES.iter().find(|s| s.key == key);
-    let title = swipe.map(|s| s.label).unwrap_or(if key == "three_click" { "Three-finger tap" } else { "Four-finger tap" });
+    let corner = config::SCREEN_CORNERS.iter().find(|k| k.key == key);
+    let title = swipe.map(|s| s.label).or(corner.map(|k| k.label)).unwrap_or(if key == "three_click" { "Three-finger tap" } else { "Four-finger tap" });
     let pick = move |id: u32| {
         let v = GESTURES[(id as usize).saturating_sub(1).min(GESTURES.len() - 1)].0.to_string();
         apply(|c| *model::pick_mut(c, key) = v);
     };
-    menu::open((title.into(), if swipe.is_some() { "A swipe" } else { "A press or a tap" }.into(), None), e, menu::At::Point(x, y), pick, || {});
+    menu::open((title.into(), if swipe.is_some() { "A swipe" } else if corner.is_some() { "The pointer in this corner" } else { "A press or a tap" }.into(), None), e, menu::At::Point(x, y), pick, || {});
 }
 
 // --------------------------------------------------------------------------------------------------------------- dragging

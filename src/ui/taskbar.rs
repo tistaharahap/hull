@@ -1948,6 +1948,7 @@ fn along(x: i32, y: i32) -> i32 {
 /// The pointer on any screen's dock.
 fn mouse(hwnd: HWND, msg: u32, lparam: LPARAM) -> LRESULT {
     super::autohide::stirred();
+    super::corners::moved();
     let (x, y) = util::lparam_point(lparam);
     match msg {
         WM_LBUTTONDOWN => {
