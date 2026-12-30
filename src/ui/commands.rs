@@ -28,6 +28,7 @@ const fn cmd(group: &'static str, id: &'static str, label: &'static str, icon: &
 }
 
 const OPEN: &str = "Open";
+const APPS: &str = "Apps and sites";
 const WIN: &str = "Windows";
 const DOCK: &str = "Dock apps";
 const SWITCH: &str = "Switches";
@@ -36,7 +37,7 @@ const CAPTURE: &str = "Capture";
 const HULL: &str = "Hull";
 const POWER: &str = "Power";
 
-pub const COMMANDS: [Command; 129] = [
+pub const COMMANDS: [Command; 146] = [
     cmd(OPEN, "search", "Search", icon::SEARCH, &["Win", "Win+S", "Win+R"]),
     cmd(OPEN, "commands", "Search commands", icon::SEARCH, &[]),
     cmd(OPEN, "control", "Control centre", icon::CONTROLS, &["Win+A"]),
@@ -57,6 +58,24 @@ pub const COMMANDS: [Command; 129] = [
     cmd(OPEN, "emoji", "Emoji and symbols", icon::KEYBOARD, &[]),
     cmd(OPEN, "magnify", "Magnifier: zoom in", icon::SEARCH, &[]),
     cmd(OPEN, "magnify-off", "Magnifier: close", icon::SEARCH, &[]),
+    // What each opens is the user's to say: `config::OPENS`.
+    cmd(APPS, "open-terminal", "Open the terminal", icon::WINDOW, &[]),
+    cmd(APPS, "open-browser", "Open the browser", icon::WINDOW, &[]),
+    cmd(APPS, "open-editor", "Open the text editor", icon::PENCIL, &[]),
+    cmd(APPS, "open-calculator", "Open the calculator", icon::WINDOW, &[]),
+    cmd(APPS, "open-activity", "Open the activity monitor", icon::WINDOW, &[]),
+    cmd(APPS, "open-notes", "Open notes", icon::PENCIL, &[]),
+    cmd(APPS, "open-writer", "Open the writing app", icon::PENCIL, &[]),
+    cmd(APPS, "open-passwords", "Open passwords", icon::LOCK, &[]),
+    cmd(APPS, "open-docker", "Open containers", icon::WINDOW, &[]),
+    cmd(APPS, "open-ai", "Open the AI chat", icon::WINDOW, &[]),
+    cmd(APPS, "open-email", "Open email", icon::WINDOW, &[]),
+    cmd(APPS, "open-chat", "Open chat", icon::WINDOW, &[]),
+    cmd(APPS, "open-music", "Open music", icon::PLAY, &[]),
+    cmd(APPS, "open-photos", "Open photos", icon::WINDOW, &[]),
+    cmd(APPS, "open-maps", "Open maps", icon::WINDOW, &[]),
+    cmd(APPS, "open-x", "Open X", icon::WINDOW, &[]),
+    cmd(APPS, "open-youtube", "Open YouTube", icon::PLAY, &[]),
     cmd(WIN, "desktop", "Show desktop", icon::DESKTOP, &["Win+D"]),
     cmd(WIN, "minimize-all", "Minimize all windows", icon::MINIMIZE, &["Win+M"]),
     cmd(WIN, "snap", "Snap layouts", icon::WINDOW, &["Win+Z"]),
@@ -179,7 +198,7 @@ pub const KEY_SETS: [(&str, &str); 2] = [("windows", "Windows"), ("omarchy", "Om
 /// Omarchy's keys (its manual's hotkeys, Super being Win), for the commands that differ from Windows' own: `[]` is a
 /// command with no key there. A command that is not listed keeps the keys of its row. What Omarchy has and Hull does not
 /// (tiling, groups, the scratchpad) has no line, and what Windows itself answers (Win+L, Win+Shift+S) is left to it.
-const OMARCHY: [(&str, &[&str]); 95] = [
+const OMARCHY: [(&str, &[&str]); 111] = [
     ("search", &["Win", "Win+Space", "Win+S", "Win+R"]),
     ("commands", &["Win+Alt+Space"]),
     ("control", &["Win+Ctrl+O"]),
@@ -187,6 +206,22 @@ const OMARCHY: [(&str, &[&str]); 95] = [
     ("notification-open", &["Win+,"]),
     ("notification-dismiss", &["Win+Alt+,"]),
     ("notifications-clear", &["Win+Shift+,"]),
+    ("open-terminal", &["Win+Enter"]),
+    ("open-browser", &["Win+Shift+Enter", "Win+Shift+B"]),
+    ("open-editor", &["Win+Shift+N"]),
+    ("open-calculator", &["Win+Shift+Q"]),
+    ("open-activity", &["Win+Shift+T"]),
+    ("open-notes", &["Win+Shift+O"]),
+    ("open-writer", &["Win+Shift+W"]),
+    ("open-passwords", &["Win+Shift+/"]),
+    ("open-docker", &["Win+Shift+D"]),
+    ("open-ai", &["Win+Shift+A"]),
+    ("open-email", &["Win+Shift+E"]),
+    ("open-chat", &["Win+Shift+G"]),
+    ("open-music", &["Win+Shift+M"]),
+    ("open-photos", &["Win+Shift+P"]),
+    ("open-x", &["Win+Shift+X"]),
+    ("open-youtube", &["Win+Shift+Y"]),
     ("emoji", &["Win+Ctrl+E"]),
     ("magnify", &["Win+Ctrl+Z"]),
     ("magnify-off", &["Win+Ctrl+Alt+Z"]),
@@ -297,6 +332,14 @@ pub fn words(id: &str) -> &'static str {
         "force-quit" => "kill end-task terminate not-responding",
         id if id.starts_with(TO_DESKTOP) => "send virtual-desktop workspace",
         "desktop-last" => "back former previous virtual-desktop workspace",
+        "open-terminal" => "launch start console shell command-prompt powershell",
+        "open-browser" => "launch start web internet",
+        "open-activity" => "launch start task-manager processes btop",
+        "open-docker" => "launch start docker lazydocker",
+        "open-ai" => "launch start assistant chatbot",
+        "open-email" => "launch start mail inbox",
+        "open-chat" => "launch start messages messenger",
+        id if id.starts_with("open-") => "launch start",
         id if id.starts_with("focus-") => "focus select switch move direction neighbour",
         id if id.starts_with("swap-") => "swap exchange switch move tile direction neighbour",
         id if id.starts_with("window-to-screen-") => "send monitor display",
@@ -409,6 +452,7 @@ pub fn run_on(id: &str, fg: HWND) -> bool {
         "windows-settings" => {
             super::opening::uri("ms-settings:");
         }
+        id if id.starts_with("open-") => super::opening::slot(&id[5..]),
         "desktop" => super::show_desktop(),
         "minimize-all" => {
             let done = sys::tasks::minimize_all();

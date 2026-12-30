@@ -458,7 +458,7 @@ pub fn field_value(c: &Config, key: &str) -> String {
         "font" => c.font.clone(),
         "mono_font" => c.mono_font.clone(),
         "weather_place" => c.weather_place.clone(),
-        _ => String::new(),
+        k => config::OPENS.iter().position(|o| o.key == k).map(|i| c.opens[i].clone()).unwrap_or_default(),
     }
 }
 
@@ -474,7 +474,10 @@ pub fn set_field(c: &mut Config, key: &str, v: &str) -> bool {
             let Some(n) = (h.len() == 6).then(|| u32::from_str_radix(h, 16).ok()).flatten() else { return false };
             set_colour(c, key, n);
         }
-        _ => return false,
+        k => match config::OPENS.iter().position(|o| o.key == k) {
+            Some(i) => c.opens[i] = v.to_string(),
+            None => return false,
+        },
     }
     true
 }
@@ -530,6 +533,10 @@ pub fn reset(c: &mut Config, what: What) {
         "glass" => c.glass = d.glass,
         "weather_place" => (c.weather_place, c.weather_at) = (d.weather_place, d.weather_at),
         "remind" => c.remind = d.remind,
+        k if config::OPENS.iter().any(|o| o.key == k) => {
+            let v = field_value(&d, k);
+            set_field(c, k, &v);
+        }
         k if k == "three_click" || k == "four_click" || config::SWIPES.iter().any(|s| s.key == k) => *pick_mut(c, k) = pick_value(&d, k),
         "dock_delay" => (c.dock_instant, c.dock_hide_delay) = (d.dock_instant, d.dock_hide_delay),
         "bar_delay" => (c.bar_instant, c.bar_hide_delay) = (d.bar_instant, d.bar_hide_delay),
@@ -837,6 +844,16 @@ pub fn rows(page: usize, dock: bool, c: &Config, st: &State, pins: &[String]) ->
                     }
                 }
                 v.push(Row::Key(i));
+            }
+            v.push(Row::Head("What the app and site keys open"));
+            v.push(Row::Note("A program, with what it is started with if you like. A file. An address, such as https://example.com. Or the name of an app, as the search lists it. Press Enter to keep it."));
+            for o in &config::OPENS {
+                let info = match (o.toml, o.comes) {
+                    ("browser", _) => "Empty: the browser that opens links.".to_string(),
+                    (_, "") => "Nothing yet: its key says so until you set something.".to_string(),
+                    (_, comes) => format!("Comes as {comes}."),
+                };
+                v.push(set(Kind::Text(if o.toml == "browser" { "The default browser" } else { "Nothing" }), o.key, o.label, info, "open launch start app site program address key shortcut"));
             }
             v
         }

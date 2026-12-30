@@ -166,6 +166,9 @@ pub struct Config {
     pub four_click: String,
     /// What swipes with them do, in the order of `SWIPES`.
     pub swipes: [String; SWIPES.len()],
+    // [open]
+    /// What the keys that open an app or a site open, in the order of `OPENS`.
+    pub opens: [String; OPENS.len()],
     // [windows]
     /// A gap around the windows Hull snaps, and between them.
     pub gaps: bool,
@@ -249,6 +252,42 @@ pub const SWIPES: [Swipe; 8] = [
     swipe("four_right", "four_finger_right", "Four fingers right", 4, Dir::Right, "desktop-previous"),
     swipe("four_up", "four_finger_up", "Four fingers up", 4, Dir::Up, "overview"),
     swipe("four_down", "four_finger_down", "Four fingers down", 4, Dir::Down, "desktop"),
+];
+
+/// Something a key opens: a program, a file, an address or an app by its name, set by the user.
+pub struct Opens {
+    /// Its name in the settings file (`[open]`); its command is "open-" and this.
+    pub toml: &'static str,
+    /// Its name among the settings.
+    pub key: &'static str,
+    pub label: &'static str,
+    /// What it comes set to ("": nothing, but for the browser, which is then the default one).
+    pub comes: &'static str,
+}
+
+const fn opens(toml: &'static str, key: &'static str, label: &'static str, comes: &'static str) -> Opens {
+    Opens { toml, key, label, comes }
+}
+
+/// The apps and sites Omarchy has a key for. Windows' own where it has one; the rest as Omarchy has them, to be changed.
+pub const OPENS: [Opens; 17] = [
+    opens("terminal", "open_terminal", "Terminal", "wt.exe"),
+    opens("browser", "open_browser", "Browser", ""),
+    opens("editor", "open_editor", "Text editor", "notepad.exe"),
+    opens("calculator", "open_calculator", "Calculator", "calc.exe"),
+    opens("activity", "open_activity", "Activity", "taskmgr.exe"),
+    opens("notes", "open_notes", "Notes", "Obsidian"),
+    opens("writer", "open_writer", "Writing", ""),
+    opens("passwords", "open_passwords", "Passwords", "1Password"),
+    opens("docker", "open_docker", "Containers", "Docker Desktop"),
+    opens("ai", "open_ai", "AI", "https://chatgpt.com"),
+    opens("email", "open_email", "Email", "mailto:"),
+    opens("chat", "open_chat", "Chat", "Signal"),
+    opens("music", "open_music", "Music", "Spotify"),
+    opens("photos", "open_photos", "Photos", "https://photos.google.com"),
+    opens("maps", "open_maps", "Maps", "https://maps.google.com"),
+    opens("x", "open_x", "X", "https://x.com"),
+    opens("youtube", "open_youtube", "YouTube", "https://youtube.com"),
 ];
 
 /// What a trackpad gesture can do: id, label.
@@ -618,6 +657,7 @@ impl Default for Config {
             three_click: "search".into(),
             four_click: "notifications".into(),
             swipes: SWIPES.map(|s| s.comes.into()),
+            opens: OPENS.map(|o| o.comes.into()),
             gaps: false,
             gap: 8,
             key_set: "windows".into(),
@@ -727,6 +767,7 @@ pub fn reset_page(c: &mut Config, page: &str) -> bool {
         }
         "shortcuts" => {
             c.keys = d.keys;
+            c.opens = d.opens;
             c.three_click = d.three_click;
             c.four_click = d.four_click;
             c.swipes = d.swipes;
@@ -954,6 +995,10 @@ impl Config {
         for (s, v) in SWIPES.iter().zip(&self.swipes) {
             o += &format!("{} = {}\n", s.toml, q(v));
         }
+        o += "\n[open]\n# What the commands open-terminal, open-browser and so on open: a program (with what it is started with), a file, an\n# address, or an app by its name. \"\" = nothing; the browser is then the default one.\n";
+        for (s, v) in OPENS.iter().zip(&self.opens) {
+            o += &format!("{} = {}\n", s.toml, q(v));
+        }
         o += "\n[windows]\n";
         o += &format!("gaps = {}   # a gap around the windows Hull snaps, and between them\ngap = {}   # how wide, in pixels at 100%: 0 to 64\n", b(self.gaps), self.gap);
         o += &format!("\n[keys]\nset = {}   # the keys commands come with: {}\n", q(&self.key_set), super::commands::KEY_SETS.map(|s| s.0).join(", "));
@@ -1077,6 +1122,11 @@ impl Config {
                 ("look", "font") => c.font = s,
                 ("look", "mono_font") => c.mono_font = s,
                 ("look", "corners") if ["sharp", "soft", "round"].contains(&s.as_str()) => c.corners = s,
+                ("open", k) => {
+                    if let Some(i) = OPENS.iter().position(|o| o.toml == k) {
+                        c.opens[i] = s.trim().to_string();
+                    }
+                }
                 ("windows", "gaps") => c.gaps = flag(),
                 ("windows", "gap") => c.gap = v.parse::<u32>().unwrap_or(c.gap).min(64),
                 ("keys", "set") if super::commands::KEY_SETS.iter().any(|x| x.0 == s) => c.key_set = s,
@@ -1495,6 +1545,8 @@ mod tests {
         c.keys = vec![("calendar".into(), vec!["Win+Shift+C".into()]), ("search".into(), vec![])];
         c.key_set = "omarchy".into();
         (c.gaps, c.gap) = (true, 12);
+        c.opens[0] = r"C:\Program Files\Alacritty\alacritty.exe --title main".into();
+        c.opens[9] = "https://example.com/#chat".into();
         (c.glass, c.wallpaper_colours, c.dock_attention) = (45, true, false);
         c.set_item_size("cpu", Size::Large);
         c.set_item_size("clock", Size::Medium);
