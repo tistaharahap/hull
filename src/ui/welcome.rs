@@ -10,17 +10,22 @@ use super::focus::{self, Go};
 use super::{App, Options, commands, config, gdi, with_app};
 use crate::util;
 
-const W: f32 = 440.0;
+const W: f32 = 460.0;
 const PAD: f32 = 24.0;
 const M: f32 = 28.0;
 const ROW: f32 = 44.0;
+/// How wide the keys of a line are at least: the text beside them begins after the widest.
 const KEYS: f32 = 92.0;
+/// The row that asks which keys the commands come with.
+const SET: f32 = 46.0;
 /// The card with the taskbar's apps, and how far what is on it is from its edge.
 const OFFER: f32 = 54.0;
 const IN: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Hit {
+    /// One of `commands::KEY_SETS`.
+    Keys(usize),
     Pin,
     Settings,
     Done,
@@ -105,6 +110,13 @@ fn close() {
 
 fn press(h: Hit) {
     match h {
+        Hit::Keys(i) => {
+            let Some(set) = commands::KEY_SETS.get(i) else { return };
+            // At once: the keys the card names are then the ones to try.
+            let c = config::update(|c| c.key_set = set.0.into());
+            super::apply_config(&c, false);
+            with_app(|a| gdi::invalidate(a.welcome.hwnd));
+        }
         Hit::Pin => {
             let pins = with_app(|a| if a.welcome.pinned { Vec::new() } else { a.welcome.pins.clone() }).unwrap_or_default();
             if pins.is_empty() {
@@ -134,7 +146,15 @@ fn press(h: Hit) {
 /// What the card tells: a command's keys (or what else to do) and what they are for.
 fn lines(c: &config::Config) -> Vec<(Vec<String>, &'static str)> {
     let of = |id: &str| commands::bindings(c).iter().find(|b| b.1 == id).map(|b| commands::chord_parts(b.0)).unwrap_or_default();
-    [("search", "Search apps, files and commands"), ("control", "Wi-Fi, sound, brightness and more"), ("power-menu", "Hull settings, and Quit Hull, which brings\nWindows' taskbar back")]
+    // A command that has no key under the key set has no line.
+    [
+        ("search", "Search apps, files and commands"),
+        ("control", "Wi-Fi, sound, brightness and more"),
+        ("close-window", "Close the window in front"),
+        ("desktop-1", "The first desktop, and so on to 0"),
+        ("shortcuts", "Every shortcut, to look up or change"),
+        ("power-menu", "Hull settings, and Quit Hull, which brings\nWindows' taskbar back"),
+    ]
         .into_iter()
         .map(|(id, text)| (of(id), text))
         .filter(|l| !l.0.is_empty())
@@ -146,10 +166,12 @@ fn render(a: &mut App) {
     if !w.open {
         return;
     }
-    let rows = lines(&config::get());
+    let cfg = config::get();
+    let rows = lines(&cfg);
+    let set = commands::KEY_SETS.iter().position(|s| s.0 == cfg.key_set).unwrap_or(0);
     let offer = !w.pins.is_empty();
     let head = PAD + 60.0;
-    let h = head + rows.len() as f32 * ROW + 8.0 + if offer { OFFER + 6.0 } else { 0.0 } + 16.0 + 34.0 + PAD;
+    let h = head + SET + rows.len() as f32 * ROW + 8.0 + if offer { OFFER + 6.0 } else { 0.0 } + 16.0 + 34.0 + PAD;
     let (hover, pressed, key, pinned, n) = (w.hover, w.pressed, w.key, w.pinned, w.pins.len());
     let mut hits = Vec::new();
     w.surf.draw(W + M * 2.0, h + M * 2.0, |c| {
@@ -159,9 +181,32 @@ fn render(a: &mut App) {
         c.text("Welcome to Hull", x + 54.0, M + PAD, W - 120.0, 24.0, &Text::new(17.0, theme::text()).w(600));
         c.text("A few keys to know", x + 54.0, M + PAD + 22.0, W - 120.0, 18.0, &Text::new(12.5, theme::muted()));
         let mut y = M + head;
+        // Which keys: the ones Windows has, or another set somebody may be used to.
+        c.text("Shortcuts as in", x, y, 130.0, 32.0, &Text::new(13.0, theme::text()));
+        let each = 96.0;
+        for (i, s) in commands::KEY_SETS.iter().enumerate().rev() {
+            let b = R::new(r - (commands::KEY_SETS.len() - i) as f32 * (each + 6.0) + 6.0, y, each, 32.0);
+            let hit = Hit::Keys(i);
+            let k = if pressed == Some(hit) { 0.97 } else { 1.0 };
+            c.with_transform(k, b.cx(), b.cy(), 0.0, 0.0, |c| {
+                if i == set {
+                    c.rrect(b.x, b.y, b.w, b.h, round::ROW, theme::accent().alpha(if hover == Some(hit) { 0.88 } else { 1.0 }));
+                } else {
+                    c.card(b, round::ROW, hover == Some(hit), 0.0);
+                }
+                c.text(s.1, b.x, b.y, b.w, b.h, &Text::new(12.5, if i == set { theme::on_accent() } else { theme::text() }).w(500).center());
+            });
+            if key == Some(hit) {
+                super::quick_view::focus_ring(c, b);
+            }
+            hits.push((b, hit));
+        }
+        y += SET;
+        let t = Text::new(11.0, theme::text()).mono();
+        let wide = |keys: &Vec<String>| keys.iter().map(|k| draw::measure(k, &t).ceil() + 18.0).sum::<f32>();
+        let col = rows.iter().map(|l| wide(&l.0) + 8.0).fold(KEYS, f32::max);
         for (keys, text) in &rows {
             let mut kx = x;
-            let t = Text::new(11.0, theme::text()).mono();
             for k in keys {
                 let kw = draw::measure(k, &t).ceil() + 14.0;
                 c.rrect(kx, y + 10.0, kw, 24.0, round::CHIP, theme::fill_hover());
@@ -170,7 +215,7 @@ fn render(a: &mut App) {
             }
             let two = text.lines().count() as f32;
             for (i, l) in text.lines().enumerate() {
-                c.text(l, x + KEYS, y + ROW / 2.0 - two * 9.0 + i as f32 * 18.0, r - x - KEYS, 18.0, &Text::new(13.0, theme::text()));
+                c.text(l, x + col, y + ROW / 2.0 - two * 9.0 + i as f32 * 18.0, r - x - col, 18.0, &Text::new(13.0, theme::text()));
             }
             y += ROW;
         }
@@ -298,5 +343,9 @@ mod tests {
         assert_eq!(lines(&c).iter().map(|l| l.0.join("+")).collect::<Vec<_>>(), ["Win", "Win+A", "Win+X"]);
         c.keys = vec![("control".into(), vec!["Win+Q".into()]), ("power-menu".into(), vec![])];
         assert_eq!(lines(&c).iter().map(|l| l.0.join("+")).collect::<Vec<_>>(), ["Win", "Win+Q"]);
+        // Another key set: its own keys, and the commands that have one only there.
+        let mut c = config::Config::default();
+        c.key_set = "omarchy".into();
+        assert_eq!(lines(&c).iter().map(|l| l.0.join("+")).collect::<Vec<_>>(), ["Win", "Win+Ctrl+O", "Win+W", "Win+1", "Win+K", "Win+Esc"]);
     }
 }

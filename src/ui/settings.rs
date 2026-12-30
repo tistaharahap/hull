@@ -586,8 +586,8 @@ fn act(c: Ctl) {
         Ctl::Reset(What::Key(i)) => {
             // Its shortcuts come back to it from whatever has them now.
             let cmd = &COMMANDS[i];
-            let chords: Vec<u32> = cmd.keys.iter().filter_map(|k| commands::parse_chord(k)).collect();
             apply(|c| {
+                let chords: Vec<u32> = commands::comes_with(c, cmd).iter().filter_map(|k| commands::parse_chord(k)).collect();
                 commands::set_keys(c, cmd.id, chords);
             });
         }

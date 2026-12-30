@@ -41,7 +41,8 @@ fn flat(toml: &str) -> Vec<Setting> {
         let Some((k, v)) = line.split_once(" = ") else { continue };
         // Comments come after three spaces or more; a colour's # is inside quotes.
         let (v, c) = v.split_once("   # ").map(|(v, c)| (v.trim(), c)).unwrap_or((v.trim(), ""));
-        if section != "keys" {
+        // Of the shortcuts, only the set they come from is a setting: `hull keys` has the rest.
+        if section != "keys" || k == "set" {
             out.push(Setting { key: format!("{section}.{k}"), value: v.to_string(), about: c.trim().to_string() });
         }
     }
@@ -137,6 +138,7 @@ pub fn change(c: &Config, key: &str, value: &str) -> Result<Config, String> {
         "dock.size" => &["small", "medium", "large"],
         "dock.start_button" => &["windows", "search", "hull", "image", "none"],
         "topbar.tray" => &["windows", "all"],
+        "keys.set" => &["windows", "omarchy"],
         _ => &[],
     };
     if !one_of.is_empty() && !one_of.contains(&value) {
@@ -455,7 +457,13 @@ pub fn keys(cx: &Cx, a: &[&str]) -> Res {
         Some("clear") => one(cmd(1)?, Vec::new()),
         Some("reset") if a.len() > 1 => {
             let x = cmd(1)?;
-            one(x, x.keys.iter().filter_map(|k| commands::parse_chord(k)).collect());
+            one(x, commands::comes_with(&config::read_file(), x).iter().filter_map(|k| commands::parse_chord(k)).collect());
+        }
+        Some("use") => {
+            let n = a.get(1).ok_or_else(|| Fail::Usage(format!("which key set? {}", commands::KEY_SETS.map(|s| s.0).join(" or "))))?.to_lowercase();
+            let set = commands::KEY_SETS.iter().find(|s| s.0 == n).ok_or_else(|| no_such("key set", &n, commands::KEY_SETS.iter().map(|s| s.0)))?;
+            save(|c| c.key_set = set.0.into());
+            cx.say(J::obj([("set", J::s(set.0))]), format!("Commands come with {}' keys. Your own stay on top", set.1));
         }
         Some("reset") => {
             save(|c| c.keys.clear());
