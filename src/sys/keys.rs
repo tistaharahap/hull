@@ -26,6 +26,7 @@ pub const VK_TAB_: u32 = 0x09;
 /// The key above Tab (` and ~).
 pub const VK_TILDE_: u32 = 0xC0;
 pub const VK_ESC_: u32 = 0x1B;
+pub const VK_SPACE_: u32 = 0x20;
 pub const VK_ENTER_: u32 = 0x0D;
 pub const VK_LWIN_: u32 = 0x5B;
 pub const VK_RWIN_: u32 = 0x5C;
@@ -72,6 +73,12 @@ pub enum Out {
     SwitchCancel,
     /// A volume or media key (VK_VOLUME_MUTE..VK_MEDIA_PLAY_PAUSE), taken so Windows shows no pop-up of its own.
     Media(u32),
+    /// Space on a file in File Explorer: show it, or put away what shows.
+    Look,
+    /// Esc while a file shows: put it away.
+    LookAway,
+    /// Another key went to File Explorer while a file shows: another one may be selected now.
+    LookMoved,
 }
 
 impl Out {
@@ -87,6 +94,9 @@ impl Out {
             Out::SwitchCommit => (5, 0),
             Out::SwitchCancel => (6, 0),
             Out::Media(vk) => (7, vk as isize),
+            Out::Look => (11, 0),
+            Out::LookAway => (12, 0),
+            Out::LookMoved => (13, 0),
         }
     }
 
@@ -102,6 +112,9 @@ impl Out {
             5 => Out::SwitchCommit,
             6 => Out::SwitchCancel,
             7 => Out::Media(v as u32),
+            11 => Out::Look,
+            12 => Out::LookAway,
+            13 => Out::LookMoved,
             _ => return None,
         })
     }
@@ -113,6 +126,11 @@ pub struct Config {
     pub win_keys: bool,
     /// Take the volume and media keys (Hull changes the volume and shows its island).
     pub media_keys: bool,
+    /// The keyboard is on the files of a File Explorer window, and nothing is being typed there: Space would show the
+    /// file it is pressed on (the hook finds out, for the keys that it matters to).
+    pub on_files: bool,
+    /// A file shows.
+    pub looking: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -296,6 +314,19 @@ pub fn step(mut s: State, vk: u32, down: bool, injected: bool, cfg: Config, reco
             return (s, a);
         }
     }
+    // The quick look. Space alone on a file shows it, and puts it away again, as Esc does. Any other key is File
+    // Explorer's still, and may select another file.
+    if cfg.on_files && down && !s.switcher && !s.win_down && !s.alt_down {
+        let alone = !s.ctrl_down && !s.shift_down;
+        if alone && (vk == VK_SPACE_ || cfg.looking && vk == VK_ESC_) {
+            a.swallow = true;
+            a.post = Some(if vk == VK_SPACE_ { Out::Look } else { Out::LookAway });
+            s.swallowed = Some(vk);
+        } else if cfg.looking {
+            a.post = Some(Out::LookMoved);
+        }
+        return (s, a);
+    }
     if cfg.alt_tab && s.alt_down && !s.win_down && !s.ctrl_down && (vk == VK_TAB_ || vk == VK_TILDE_) && down {
         s.switcher = true;
         s.swallowed = Some(vk);
@@ -373,6 +404,26 @@ static TARGET_MSG: AtomicU32 = AtomicU32::new(0);
 static ALT_TAB: AtomicBool = AtomicBool::new(false);
 static WIN_KEYS: AtomicBool = AtomicBool::new(false);
 static MEDIA_KEYS: AtomicBool = AtomicBool::new(false);
+/// Space shows the file it is pressed on in File Explorer (the setting), and one shows now.
+static QUICK_LOOK: AtomicBool = AtomicBool::new(false);
+static LOOKING: AtomicBool = AtomicBool::new(false);
+/// A name typed in a list of files selects the file: for this long after a letter, Space is part of the name (ms).
+const TYPING: u32 = 1000;
+
+/// Whether Space on a file in File Explorer is Hull's.
+pub fn set_quick_look(on: bool) {
+    QUICK_LOOK.store(on, Ordering::SeqCst);
+}
+
+/// Whether a file shows: Esc puts it away, and other keys are told of.
+pub fn set_looking(on: bool) {
+    LOOKING.store(on, Ordering::SeqCst);
+}
+
+/// A key that writes something: a letter, a digit, a sign.
+fn writes(vk: u32) -> bool {
+    matches!(vk, 0x30..=0x5A | 0x60..=0x6F | 0xBA..=0xE2)
+}
 /// Decide and log, but swallow, send and post nothing (a first try on a new machine).
 static DRY_RUN: AtomicBool = AtomicBool::new(false);
 
@@ -381,6 +432,8 @@ thread_local! {
     static STATE: Cell<State> = Cell::new(State::default());
     /// When the last key came (the hook's own clock, in ms).
     static LAST: Cell<u32> = const { Cell::new(0) };
+    /// When a key that writes something last went down with no Ctrl, Alt or Win held.
+    static WROTE: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
 /// Asks the hook's thread to look at what is really held.
@@ -583,7 +636,17 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
         if !injected {
             note_held(kb.vkCode, down);
         }
-        let cfg = Config { alt_tab: ALT_TAB.load(Ordering::Relaxed), win_keys: WIN_KEYS.load(Ordering::Relaxed), media_keys: MEDIA_KEYS.load(Ordering::Relaxed) };
+        let looking = LOOKING.load(Ordering::Relaxed);
+        // Asked only for the keys it matters to: Space, and every key while a file shows.
+        let on_files = down
+            && !injected
+            && QUICK_LOOK.load(Ordering::Relaxed)
+            && (looking || kb.vkCode == VK_SPACE_ && WROTE.with(|w| w.get()).is_none_or(|t| kb.time.wrapping_sub(t) > TYPING))
+            && crate::sys::selected::list_has_keyboard();
+        if down && !injected && writes(kb.vkCode) && HELD.load(Ordering::Relaxed) & 0x3F == 0 {
+            WROTE.with(|w| w.set(Some(kb.time)));
+        }
+        let cfg = Config { alt_tab: ALT_TAB.load(Ordering::Relaxed), win_keys: WIN_KEYS.load(Ordering::Relaxed), media_keys: MEDIA_KEYS.load(Ordering::Relaxed), on_files, looking };
         let (next, act) = STATE.with(|s| {
             let (n, a) = step(s.get(), kb.vkCode, down, injected, cfg, RECORDING.load(Ordering::Relaxed), is_chord);
             s.set(n);
@@ -612,7 +675,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
 mod tests {
     use super::*;
 
-    const ON: Config = Config { alt_tab: true, win_keys: true, media_keys: true };
+    const ON: Config = Config { alt_tab: true, win_keys: true, media_keys: true, on_files: false, looking: false };
 
     /// Win alone, Win+E, Win+Tab, Win+X and Ctrl+Alt+T are Hull's.
     fn taken(c: u32) -> bool {
@@ -762,7 +825,7 @@ mod tests {
 
     #[test]
     fn alt_tab_off_passes_tab() {
-        let a = run(&[(VK_LALT_, true), (VK_TAB_, true)], Config { alt_tab: false, win_keys: true, media_keys: false });
+        let a = run(&[(VK_LALT_, true), (VK_TAB_, true)], Config { alt_tab: false, win_keys: true, media_keys: false, ..ON });
         assert!(!a[1].swallow && a[1].post.is_none());
     }
 
@@ -773,7 +836,7 @@ mod tests {
         assert!(a.iter().all(|x| x.swallow));
         assert_eq!(a.iter().filter(|x| x.post == Some(Out::Media(0xAF))).count(), 3);
         // Off: they pass.
-        let a = run(&[(0xB3, true), (0xB3, false)], Config { alt_tab: true, win_keys: true, media_keys: false });
+        let a = run(&[(0xB3, true), (0xB3, false)], Config { media_keys: false, ..ON });
         assert!(a.iter().all(|x| !x.swallow && x.post.is_none()));
     }
 
@@ -827,8 +890,30 @@ mod tests {
     }
 
     #[test]
+    fn space_on_a_file_shows_it() {
+        let files = Config { on_files: true, ..ON };
+        // Space alone is Hull's, with its repeats and its release, and tells once.
+        let a = run(&[(VK_SPACE_, true), (VK_SPACE_, true), (VK_SPACE_, false)], files);
+        assert_eq!(a.iter().map(|x| (x.post, x.swallow)).collect::<Vec<_>>(), [(Some(Out::Look), true), (None, true), (None, true)]);
+        // Anywhere else it is typed as ever, and so are Esc and the arrows while nothing shows.
+        assert!(run(&[(VK_SPACE_, true), (VK_SPACE_, false)], ON).iter().all(|x| x.post.is_none() && !x.swallow));
+        assert!(run(&[(VK_ESC_, true), (0x28, true)], files).iter().all(|x| x.post.is_none() && !x.swallow));
+        // With Ctrl or Shift it selects, as File Explorer has it; a shortcut stays a shortcut.
+        let a = run(&[(VK_LCONTROL_, true), (VK_SPACE_, true), (VK_LCONTROL_, false), (VK_LWIN_, true), (0x45, true)], files);
+        assert_eq!((a[1].post, a[1].swallow, a[4].post), (None, false, Some(Out::Chord(WIN | 0x45))));
+        // While a file shows: Esc puts it away, and an arrow goes to the files and is told of.
+        let showing = Config { looking: true, ..files };
+        let a = run(&[(VK_ESC_, true), (VK_ESC_, false), (0x28, true), (0x28, false), (VK_LSHIFT_, true), (0x28, true), (VK_SPACE_, true)], showing);
+        assert_eq!((a[0].post, a[0].swallow, a[1].swallow), (Some(Out::LookAway), true, true));
+        assert_eq!((a[2].post, a[2].swallow, a[3].post), (Some(Out::LookMoved), false, None));
+        assert_eq!((a[5].post, a[5].swallow, a[6].post, a[6].swallow), (Some(Out::LookMoved), false, Some(Out::LookMoved), false));
+        // A shortcut being recorded is heard first.
+        assert_eq!(step(State::default(), VK_SPACE_, true, false, files, true, taken).1.post, Some(Out::Recorded(VK_SPACE_)));
+    }
+
+    #[test]
     fn encode_roundtrip() {
-        for o in [Out::WinTap, Out::Chord(WIN | 0x45), Out::SwitchNext(true), Out::SwitchArrow(0x25), Out::SwitchCommit, Out::SwitchCancel, Out::SwitchType(0x41), Out::Media(0xAF)] {
+        for o in [Out::WinTap, Out::Chord(WIN | 0x45), Out::SwitchNext(true), Out::SwitchArrow(0x25), Out::SwitchCommit, Out::SwitchCancel, Out::SwitchType(0x41), Out::Media(0xAF), Out::Look, Out::LookAway, Out::LookMoved] {
             let (k, v) = o.encode();
             assert_eq!(Out::decode(k, v), Some(o));
         }

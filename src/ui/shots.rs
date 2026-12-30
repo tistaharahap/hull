@@ -52,6 +52,7 @@ enum Win {
     Menu,
     Tip,
     Welcome,
+    Look,
     Capture,
     CaptureEdit,
     /// The top of the screen as it looks: every Hull window there, where it is, over a plain backdrop.
@@ -1324,7 +1325,7 @@ fn notes_steps() -> Vec<Step> {
 /// What tells the keys and what is worked with them: a tip, the control centre with the keyboard on it, the start button's
 /// menu, the card for a new user.
 fn key_steps() -> Vec<Step> {
-    use super::{power_menu, quick, tips, welcome};
+    use super::{power_menu, quick, quicklook, tips, welcome};
     let press = |keys: &'static [usize]| {
         move || {
             let q = with_app(|a| a.quick.hwnd).unwrap_or_default();
@@ -1355,6 +1356,10 @@ fn key_steps() -> Vec<Step> {
         step_(&[], power_menu::close),
         step_(&[(Win::Welcome, "keys-welcome")], || welcome::open(vec!["a.exe".into(), "b.exe".into(), "c.exe".into()])),
         step_(&[(Win::Welcome, "keys-welcome-nothing-pinned")], || welcome::open(vec![])),
+        // A picture every Windows has, and a file that has only its program's icon.
+        step_(&[(Win::Look, "keys-quick-look")], || quicklook::shot(r"C:\Windows\Web\Wallpaper\Windows\img0.jpg")),
+        step_(&[(Win::Look, "keys-quick-look-icon")], || quicklook::shot(r"C:\Windows\win.ini")),
+        step_(&[], quicklook::close),
     ]
 }
 
@@ -1480,6 +1485,7 @@ pub fn step() {
                 Win::Capture => super::capture::shot_window(false),
                 Win::CaptureEdit => super::capture::shot_window(true),
                 Win::Welcome => with_app(|a| a.welcome.hwnd).unwrap_or_default(),
+                Win::Look => with_app(|a| a.quicklook.hwnd).unwrap_or_default(),
                 Win::SceneTop | Win::SceneBottom | Win::Scene => {
                     let wins = with_app(|a| vec![a.taskbar.hwnd, a.peek.hwnd, a.topbar.hwnd, a.island.hwnd, a.osd.hwnd, a.toast.hwnd, a.menu.hwnd, a.notif.panel, a.calendar.hwnd, a.quick.hwnd, a.topbar.flyout_hwnd(), a.ghost.hwnd, a.power.hwnd, a.shelf.hwnd]).unwrap_or_default();
                     save_scene(&wins, win, &out, &name);

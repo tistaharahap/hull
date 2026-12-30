@@ -261,6 +261,7 @@ pub fn toggle_value(c: &Config, key: &str, sign_in: bool) -> bool {
         "wallpaper_colours" => c.wallpaper_colours,
         "search_everywhere" => c.search_everywhere,
         "gaps" => c.gaps,
+        "quick_look" => c.quick_look,
         k => k.strip_prefix("island_").is_some_and(|i| c.island_shows(i)),
     }
 }
@@ -293,6 +294,7 @@ pub fn flip(c: &mut Config, key: &str) {
         "wallpaper_colours" => &mut c.wallpaper_colours,
         "search_everywhere" => &mut c.search_everywhere,
         "gaps" => &mut c.gaps,
+        "quick_look" => &mut c.quick_look,
         k => {
             let Some(id) = k.strip_prefix("island_") else { return };
             // Always in the same order: a switch turned twice changes nothing.
@@ -808,6 +810,7 @@ pub fn rows(page: usize, dock: bool, c: &Config, st: &State, pins: &[String]) ->
             if c.gaps {
                 v.push(seg("gap", "Gap width", "In pixels, at 100% scaling. The settings file takes any number up to 64.", "gap gaps margin space spacing width size pixels snap"));
             }
+            v.push(toggle("quick_look", "Quick look", "Space on a file in File Explorer shows it large: a picture whole, a video or a document by its first picture, anything else by its icon. Space or Esc puts it away, and the arrows go on to the next file. While a name is typed to find a file, Space stays part of the name.", "quick look preview peek space file explorer picture photo image video show"));
             v
         }
         P_KEYS => {
@@ -962,8 +965,8 @@ pub fn pretty_program(p: &str) -> String {
 mod tests {
     use super::*;
 
-    const SETTINGS: [&str; 79] = [
-        "gaps", "gap",
+    const SETTINGS: [&str; 80] = [
+        "gaps", "gap", "quick_look",
         "limit_emails", "dock_attention", "wallpaper_colours", "glass", "search_everywhere", "search_web", "fahrenheit", "remind", "island_timer", "island_event", "island_in-use", "island_media", "island_codes", "island_shots", "island_agents",
         "accent", "background", "foreground", "icon_color", "font", "mono_font", "text_size", "clock_24h", "corners", "reduce_motion", "dock_edge", "dock_auto_hide", "dock_delay", "dock_reserve", "dock_style", "dock_align",
         "dock_all_monitors", "dock_windows", "dock_apps", "dock_hide_minimized", "dock_shelf", "dock_shelf_keep", "dock_size", "dock_magnify", "dock_previews", "dock_preview_minimized", "start_button", "tray", "bar_edge", "bar_auto_hide", "bar_delay", "bar_reserve", "bar_style", "bar_size", "bar_all_monitors", "dnd", "note_pos",
