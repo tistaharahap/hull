@@ -10,7 +10,8 @@ how to install it, go to the [original repository](https://github.com/vyeos/hull
 From macOS come a Task View that spreads the windows out as Mission Control does, screen corners that open it, an app
 switcher like <kbd>Cmd</kbd> <kbd>Tab</kbd> that spans every desktop, a quick look at a file with <kbd>Space</kbd>, and a
 dock that slides in and out smoothly. From Omarchy comes a second set of keys, chosen at welcome or in Settings >
-Shortcuts: desktops by number, windows swapped and resized by key, and keys that open an app or a site.
+Shortcuts: desktops by number, windows swapped and resized by key, tiling that moves only the windows you join, and keys
+that open an app or a site.
 [The guide](docs/GUIDE.md) describes all of it, and the [release notes](docs/releases) say what changed in each version.
 
 My builds are on [this fork's releases page](https://github.com/tistaharahap/hull/releases/latest), for Windows 11 on an x64
