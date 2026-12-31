@@ -2,7 +2,9 @@
 //!
 //! The rules (Studio): strong ease-out for things that appear or respond, ease-in-out for things that move on screen, the
 //! drawer curve for the island's morph; under 300 ms; leaving is faster than arriving; nothing grows from nothing; nothing a
-//! key opens animates at all. With Windows' "Animation effects" off, every duration is zero.
+//! key opens animates at all. With Windows' "Animation effects" off, every duration is zero. One motion is longer and
+//! softer: what flies far across the screen ([`Curve::Flight`]), where a strong ease-out is three large jumps and then
+//! nothing.
 //!
 //! What is moving and gets a new target keeps its speed: it slows down, turns and settles as a spring with no bounce
 //! ([`Spring`]). Only what starts from rest follows its curve. So the island, a panel or a page changing its mind half way
@@ -11,6 +13,9 @@
 //! Frames: a window that is still moving calls [`frame`] at the end of drawing; a thread waits for the screen's next refresh
 //! and tells the main window, which asks each of those windows to draw again. With none asking, the thread sleeps. (A
 //! Windows timer comes at best 64 times a second, unevenly, and only after everything else: motion stuttered.)
+//!
+//! A frame is drawn at some moment between two refreshes and seen at the next one. What moves far takes its time from
+//! that refresh ([`to_refresh`]), not from the moment of drawing: then its steps are as even as the screen shows them.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -29,6 +34,9 @@ pub enum Curve {
     InOut,
     /// cubic-bezier(.32, .72, 0, 1): the island's morph.
     Drawer,
+    /// cubic-bezier(.25, .5, .3, 1): flying far across the screen. It starts at its speed and keeps it for a while, so no
+    /// frame carries much more than an eighth of the way.
+    Flight,
     Linear,
 }
 
@@ -38,6 +46,7 @@ impl Curve {
             Curve::Out => (0.23, 1.0, 0.32, 1.0),
             Curve::InOut => (0.77, 0.0, 0.175, 1.0),
             Curve::Drawer => (0.32, 0.72, 0.0, 1.0),
+            Curve::Flight => (0.25, 0.5, 0.3, 1.0),
             Curve::Linear => (0.0, 0.0, 1.0, 1.0),
         }
     }
@@ -114,6 +123,55 @@ pub fn clock() -> f64 {
         static START: Instant = Instant::now();
     }
     FROZEN.with(|f| f.get()).or_else(super::film::clock).unwrap_or_else(|| START.with(|s| s.elapsed().as_secs_f64()))
+}
+
+// The counter DWM tells its times in. Declared here: the `windows` crate has it behind a feature Hull does not build.
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn QueryPerformanceCounter(count: *mut i64) -> i32;
+    fn QueryPerformanceFrequency(frequency: *mut i64) -> i32;
+}
+
+/// How long until the screen's next refresh, and how long one lasts, in seconds. None when Windows does not say, or says
+/// what no screen does.
+fn refresh() -> Option<(f64, f64)> {
+    use windows::Win32::Graphics::Dwm::{DWM_TIMING_INFO, DwmGetCompositionTimingInfo};
+    let mut i = DWM_TIMING_INFO { cbSize: std::mem::size_of::<DWM_TIMING_INFO>() as u32, ..Default::default() };
+    let (mut now, mut each) = (0i64, 0i64);
+    unsafe {
+        DwmGetCompositionTimingInfo(HWND::default(), &mut i).ok()?;
+        let _ = QueryPerformanceCounter(&mut now);
+        let _ = QueryPerformanceFrequency(&mut each);
+    }
+    // The fields are packed: each is copied out.
+    let (at, period) = ({ i.qpcVBlank } as i64, { i.qpcRefreshPeriod } as i64);
+    until(at, period, now, each)
+}
+
+/// The same from what was read: a refresh at `at` and one every `period` after and before it, the time `now`, all in counts
+/// of which there are `each` a second. The refresh Windows names can be the next one or one that has been.
+fn until(at: i64, period: i64, now: i64, each: i64) -> Option<(f64, f64)> {
+    // From 20 to 1000 times a second.
+    if each <= 0 || period < each / 1000 || period > each / 20 {
+        return None;
+    }
+    Some(((at - now).rem_euclid(period) as f64 / each as f64, period as f64 / each as f64))
+}
+
+/// How long the screen shows one frame, in seconds (a 60th when Windows does not say).
+pub fn period() -> f64 {
+    refresh().map_or(1.0 / 60.0, |r| r.1)
+}
+
+/// The clock stands at the screen's next refresh, until `thaw`: for a drawing of what moves far. It is seen then, whenever
+/// between two refreshes it was drawn, so its steps are even though the drawings are not.
+pub fn to_refresh() {
+    if super::film::clock().is_some() {
+        return;
+    }
+    FROZEN.with(|f| f.set(None));
+    let now = clock();
+    FROZEN.with(|f| f.set(Some(now + refresh().map_or(0.0, |r| r.0))));
 }
 
 /// Whether Windows' "Animation effects" setting is off (then nothing moves).
@@ -226,6 +284,11 @@ impl Tween {
     /// Jumps to `v` (no motion: keyboard-opened surfaces, first values).
     pub fn set(&mut self, v: f32) {
         *self = Tween::new(v);
+    }
+
+    /// It began `secs` earlier than it did: what is drawn first is already that far on its way.
+    pub fn ahead(&mut self, secs: f64) {
+        self.start -= secs;
     }
 
     pub fn target(&self) -> f32 {
@@ -457,7 +520,7 @@ mod tests {
 
     #[test]
     fn curve_ends() {
-        for c in [Curve::Out, Curve::InOut, Curve::Drawer, Curve::Linear] {
+        for c in [Curve::Out, Curve::InOut, Curve::Drawer, Curve::Flight, Curve::Linear] {
             assert!((c.ease(0.0)).abs() < 1e-6);
             assert!((c.ease(1.0) - 1.0).abs() < 1e-6);
         }
@@ -470,6 +533,51 @@ mod tests {
         // Ease-in-out: slow start; this curve is slightly ahead at half time (0.596, as CSS computes it).
         assert!(Curve::InOut.ease(0.2) < 0.1);
         assert!((Curve::InOut.ease(0.5) - 0.596).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_flight_has_no_large_step() {
+        // The most of the way one frame carries, of a motion `ms` long on a screen that shows `hz` frames a second.
+        let most = |c: Curve, ms: f64, hz: f64| {
+            let n = (ms / 1000.0 * hz).ceil() as usize;
+            (0..n).map(|i| c.ease((i + 1) as f64 * 1000.0 / hz / ms) - c.ease(i as f64 * 1000.0 / hz / ms)).fold(0.0, f64::max)
+        };
+        assert!(most(Curve::Flight, 320.0, 60.0) < 0.13, "{}", most(Curve::Flight, 320.0, 60.0));
+        assert!(most(Curve::Flight, 240.0, 60.0) < 0.17, "{}", most(Curve::Flight, 240.0, 60.0));
+        // What it replaced there: more than a quarter in one frame.
+        assert!(most(Curve::Out, 260.0, 60.0) > 0.25);
+        // It is fast first all the same, and has all but landed well before its end.
+        assert!(Curve::Flight.ease(0.25) > 0.4 && Curve::Flight.ease(0.7) > 0.95);
+    }
+
+    #[test]
+    fn the_next_refresh_is_found_from_one_before_or_after() {
+        // 10 000 counts a second, a refresh every 160 (62.5 a second).
+        let s = |n: i64| n as f64 / 10_000.0;
+        assert_eq!(until(1_000, 160, 900, 10_000), Some((s(100), s(160))), "the one named is the next");
+        assert_eq!(until(1_000, 160, 1_000, 10_000), Some((0.0, s(160))));
+        assert_eq!(until(1_000, 160, 1_010, 10_000), Some((s(150), s(160))), "the one named has been");
+        assert_eq!(until(1_000, 160, 1_500, 10_000), Some((s(140), s(160))), "long ago");
+        assert_eq!(until(1_000, 160, 500, 10_000), Some((s(20), s(160))), "far ahead");
+        assert_eq!(until(1_000, 0, 900, 10_000), None);
+        assert_eq!(until(1_000, 5, 900, 10_000), None, "no screen is that fast");
+        assert_eq!(until(1_000, 160, 900, 0), None);
+    }
+
+    #[test]
+    fn a_motion_set_ahead_is_that_far_at_once() {
+        if reduced() {
+            return;
+        }
+        FROZEN.set(Some(10.0));
+        let mut t = Tween::new(0.0);
+        t.to(1.0, 320, Curve::Flight);
+        assert_eq!(t.value(), 0.0);
+        t.ahead(0.016);
+        assert!((t.value() as f64 - Curve::Flight.ease(0.05)).abs() < 1e-6 && !t.done());
+        FROZEN.set(Some(10.0 + 0.304));
+        assert!(t.done() && t.value() == 1.0, "and it ends that much sooner");
+        FROZEN.set(None);
     }
 
     #[test]

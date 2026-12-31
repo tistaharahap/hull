@@ -12,8 +12,9 @@
 //! them too, so names over pictures need a window of their own.
 //!
 //! Opened by a key it is there at once, as everything a key opens. Opened by the pointer or the fingers, the windows fly from
-//! where they are to their places (260 ms) and back (180 ms): only the pictures are placed anew each frame, which costs
-//! Windows about a millisecond for a dozen; what Hull draws is drawn once and fades.
+//! where they are to their places (320 ms) and back (240 ms): only the pictures are placed anew each frame, which costs
+//! Windows about a millisecond for a dozen; what Hull draws is drawn once and fades. The flight begins with the first frame
+//! drawn once the view is on the screen, and each frame is where the windows are at the refresh that shows it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -44,8 +45,10 @@ const MINI: f32 = 78.0;
 const DIM: f32 = 0.42;
 /// A window that does not fit what was typed.
 const FAINT: u8 = 56;
-const OPENS: u32 = 260;
-const CLOSES: u32 = 180;
+/// The flight out and back. Longer than Hull's other motions, and on a softer curve: a window crosses half a screen, and
+/// what is under 300 ms on a strong ease-out is seen as three large jumps.
+const OPENS: u32 = 320;
+const CLOSES: u32 = 240;
 const SHIFTS: u32 = 220;
 const TIMER_REFRESH: usize = 1;
 const TIMER_AGAIN: usize = 2;
@@ -141,6 +144,9 @@ pub struct Overview {
     shift: Tween,
     /// Closed, the pictures on their way back.
     leaving: bool,
+    /// A flight that begins with the next frame drawn: where to, and how long. Its clock starts there and not where it was
+    /// asked for, since by the time the view is on the screen and has the keyboard a third of the flight would be over.
+    launch: Option<(f32, u32)>,
     drag: Option<Drag>,
     /// Where the button went down, on what, in which view.
     press: Option<(i32, i32, Option<Hit>, usize)>,
@@ -210,6 +216,7 @@ impl Overview {
             t: Tween::new(0.0),
             shift: Tween::new(1.0),
             leaving: false,
+            launch: None,
             drag: None,
             press: None,
             dirty: false,
@@ -249,7 +256,7 @@ impl Overview {
     }
 
     fn moving(&self) -> bool {
-        !self.t.done() || !self.shift.done() || self.drag.as_ref().is_some_and(|d| !d.size.done())
+        self.launch.is_some() || !self.t.done() || !self.shift.done() || self.drag.as_ref().is_some_and(|d| !d.size.done())
     }
 }
 
@@ -564,7 +571,10 @@ fn open_with(motion: bool) {
         with_app(|a| {
             let o = &mut a.overview;
             (o.open, o.leaving) = (true, false);
-            o.t.to(1.0, OPENS, Curve::Out);
+            // Not yet on its way out: it stays.
+            if o.launch.take().is_none() {
+                o.t.to(1.0, OPENS, Curve::Flight);
+            }
         });
         SHOWING.store(true, Ordering::Relaxed);
         tasks::activate(main);
@@ -605,14 +615,9 @@ fn open_with(motion: bool) {
         o.typed.clear();
         (o.sel, o.keyed, o.press, o.before) = (None, !motion, None, before);
         take(o, found, false);
-        (o.open, o.leaving) = (true, false);
-        if motion {
-            o.t.set(0.0);
-            o.t.to(1.0, OPENS, Curve::Out);
-        } else {
-            o.t.set(1.0);
-        }
-        // Drawn before it is shown.
+        (o.open, o.leaving, o.launch) = (true, false, None);
+        o.t.set(if motion { 0.0 } else { 1.0 });
+        // Drawn before it is shown: with motion, every window where it is on the desktop.
         step(a);
     });
     SHOWING.store(true, Ordering::Relaxed);
@@ -630,6 +635,11 @@ fn open_with(motion: bool) {
     tasks::activate(main);
     if !flat() {
         bars_over();
+    }
+    // Now it flies: the view is on the screen, and nothing more keeps this thread from drawing.
+    if motion {
+        with_app(|a| a.overview.launch = Some((1.0, OPENS)));
+        gdi::invalidate(main);
     }
     crate::log!("task view: {} screens, {} windows here, moving: {motion}", screens.len(), with_app(|a| a.overview.wins.len()).unwrap_or(0));
 }
@@ -679,7 +689,7 @@ fn leave(to: Option<HWND>, motion: bool) {
             o.order.retain(|x| *x != i);
             o.order.push(i);
         }
-        o.t.to(0.0, CLOSES, Curve::Out);
+        o.launch = Some((0.0, CLOSES));
     });
     // It is in front under the view already when the view has gone.
     let to = to.or(Some(before).filter(|h| unsafe { IsWindow(Some(*h)).as_bool() && !IsIconic(*h).as_bool() } && tasks::is_task(*h)));
@@ -693,6 +703,7 @@ fn hide() {
     let views = with_app(|a| {
         let o = &mut a.overview;
         (o.open, o.leaving, o.drag, o.press) = (false, false, None, None);
+        o.launch = None;
         o.wins.clear();
         o.away.clear();
         o.order.clear();
@@ -751,6 +762,21 @@ fn step(a: &mut App) -> bool {
     let o = &mut a.overview;
     if !o.open && !o.leaving {
         return false;
+    }
+    // What flies is seen at the screen's next refresh: its time is that one, so its steps are even.
+    if o.moving() && !flat() {
+        anim::to_refresh();
+    }
+    if let Some((to, ms)) = o.launch.take() {
+        if (o.t.value() - to).abs() > f32::EPSILON {
+            let rests = o.t.done();
+            o.t.to(to, ms, Curve::Flight);
+            // The frame before this one showed it at rest, so this is the first step. Turned round half way, it goes on
+            // from where it is.
+            if rests {
+                o.t.ahead(anim::period());
+            }
+        }
     }
     let t = o.t.value();
     // What Hull draws is where things will be: it comes and goes as a whole.
