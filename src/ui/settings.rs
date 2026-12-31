@@ -803,6 +803,7 @@ fn act(c: Ctl) {
             }
         }
         Ctl::Button("transparency") => super::opening::uri("ms-settings:colors"),
+        Ctl::Button("browser_allow") => super::allow_browsers(),
         Ctl::Forget(i) => {
             if let Some(a) = with(|s| s.accounts.get(i).cloned()).flatten() {
                 forget(a);

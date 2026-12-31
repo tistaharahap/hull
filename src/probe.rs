@@ -50,6 +50,7 @@ pub fn run(part: &str, args: &[String]) {
         "taskbars" => taskbars(),
         "tray" => tray(args),
         "update" => update(),
+        "follow" => print!("{}", sys::follow::report()),
         "all" => {
             for p in ["mode", "tasks", "audio", "brightness", "status", "notify", "startup", "taskbars"] {
                 println!("\n===== {p} =====");
@@ -59,7 +60,7 @@ pub fn run(part: &str, args: &[String]) {
             apps(&["10".to_string()]);
         }
         _ => {
-            eprintln!("unknown part '{part}'. Parts: mode tasks arrange selected apps files search audio brightness status notify startup taskbars tray update all");
+            eprintln!("unknown part '{part}'. Parts: mode tasks arrange selected apps files search audio brightness status notify startup taskbars tray update follow all");
         }
     })
 }

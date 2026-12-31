@@ -34,6 +34,15 @@ pub struct Config {
     pub glass: u32,
     /// The background, text and accent come from the wallpaper (the three above are kept for when it is off).
     pub wallpaper_colours: bool,
+    // [follow]
+    /// Windows takes the theme: light or dark, its accent, every window's title bar and border (`sys::follow`).
+    pub follow_windows: bool,
+    /// Windows Terminal takes its colours and its row of tabs from the theme.
+    pub follow_terminal: bool,
+    /// Brave and Chrome take their frame's colour from the theme (they then say they are managed).
+    pub follow_browser: bool,
+    /// A command started when the colours change, for what Hull does not know.
+    pub follow_run: String,
     // [items]
     /// Items on the bar or the dock that are not in the size they come in: "cpu:l" (see `ITEM_SIZES`).
     pub item_sizes: Vec<String>,
@@ -618,6 +627,10 @@ impl Default for Config {
             reduce_motion: false,
             glass: 0,
             wallpaper_colours: false,
+            follow_windows: false,
+            follow_terminal: false,
+            follow_browser: false,
+            follow_run: String::new(),
             item_sizes: Vec::new(),
             island: list(&["timer", "event", "in-use", "codes", "shots", "agents"]),
             search_everywhere: true,
@@ -727,6 +740,10 @@ pub fn reset_page(c: &mut Config, page: &str) -> bool {
             c.reduce_motion = d.reduce_motion;
             c.glass = d.glass;
             c.wallpaper_colours = d.wallpaper_colours;
+            c.follow_windows = d.follow_windows;
+            c.follow_terminal = d.follow_terminal;
+            c.follow_browser = d.follow_browser;
+            c.follow_run = d.follow_run;
         }
         "dock" => {
             c.dock_auto_hide = d.dock_auto_hide;
@@ -965,6 +982,10 @@ impl Config {
         o += &format!("text_size = {}   # percent, 80..130\n", self.text_size);
         o += &format!("clock_24h = {}\nshow_app_name = {}\nreduce_motion = {}\n", b(self.clock_24h), b(self.show_app_name), b(self.reduce_motion));
         o += &format!("glass = {}   # 0..100: how see-through panels and bars are\nwallpaper_colours = {}   # true: background, text and accent come from the wallpaper\n", self.glass, b(self.wallpaper_colours));
+        o += "\n[follow]\n# What else takes the theme's colours. `hull --restore` gives everything back as it was.\n";
+        o += &format!("windows = {}   # Windows: light or dark, its accent, every window's title bar and border\nterminal = {}   # Windows Terminal: its colours and its row of tabs\n", b(self.follow_windows), b(self.follow_terminal));
+        o += &format!("browser = {}   # Brave and Chrome: their frame and tabs (their menu then says \"Managed by your organization\")\n", b(self.follow_browser));
+        o += &format!("run = {}   # a command started when the colours change (no double quotes in it); colours.toml beside this file has them\n", q(&self.follow_run));
         o += "\n[items]\n";
         o += &format!("sizes = {}   # items in another size than they come in: \"cpu:l\" (s, m, l)\n", l(&self.item_sizes));
         o += "\n[island]\n";
@@ -1177,6 +1198,10 @@ impl Config {
                 ("look", "reduce_motion") => c.reduce_motion = flag(),
                 ("look", "glass") => c.glass = v.parse::<u32>().unwrap_or(0).min(100),
                 ("look", "wallpaper_colours") => c.wallpaper_colours = flag(),
+                ("follow", "windows") => c.follow_windows = flag(),
+                ("follow", "terminal") => c.follow_terminal = flag(),
+                ("follow", "browser") => c.follow_browser = flag(),
+                ("follow", "run") => c.follow_run = s.trim().to_string(),
                 ("items", "sizes") => {
                     c.item_sizes.clear();
                     for e in arr() {
@@ -1390,6 +1415,11 @@ pub fn set_wallpaper(w: Option<crate::sys::wallpaper::Wallpaper>) {
     publish(&c);
 }
 
+/// Whether its colours are there.
+pub fn wallpaper_read() -> bool {
+    WALLPAPER.lock().is_ok_and(|w| w.is_some())
+}
+
 /// Whether the wallpaper was asked for already.
 pub fn has_wallpaper() -> bool {
     ASKED.load(Ordering::Relaxed)
@@ -1430,7 +1460,7 @@ pub fn get() -> Rc<Config> {
 
 /// Writes the file whole or not at all: beside the old one and onto the disk first, then in its place. If Hull or the PC ends
 /// in the middle, or the disk is full, the old settings are still there.
-fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
     // A link (settings kept with others elsewhere) stays one.
     let path = &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     // `hull set` may be saving at the same time.
@@ -1598,6 +1628,7 @@ mod tests {
         (c.search_everywhere, c.search_web) = (false, "off".into());
         (c.weather_place, c.weather_at, c.fahrenheit) = ("São Paulo".into(), "-23.5500,-46.6300".into(), true);
         (c.calendars, c.remind) = (vec!["https://a.example/b.ics".into(), r"C:\x\y.ics".into()], 0);
+        (c.follow_windows, c.follow_terminal, c.follow_browser, c.follow_run) = (true, true, true, r"pwsh -File C:\x\theme.ps1 # not a comment".into());
         (c.limit_emails, c.limit_folders, c.limits_off) = (true, vec![r"C:\x\.codex-work".into()], vec!["codex".into()]);
         assert_eq!(Config::parse(&c.to_toml()), c);
     }

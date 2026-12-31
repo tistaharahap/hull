@@ -500,6 +500,7 @@ pub fn shutdown() {
         sys::shell_hide::stop();
         sys::touchpad::restore();
     }
+    sys::follow::stop();
     sys::shell_hide::hide_osd(false);
     crate::log!("stopped; everything Hull changed was undone");
 }
@@ -1139,6 +1140,50 @@ pub fn apply_config(c: &config::Config, first: bool) {
     // Where the pop-ups go may have changed: put away what shows, the next one goes to its new place.
     popup::clear();
     redraw_all();
+    follow_theme(false);
+}
+
+/// Windows was asked to let Hull colour the browsers (Settings' "Allow"): asked on a thread that can wait for the answer,
+/// and what follows the theme is done again.
+pub fn allow_browsers() {
+    spawn("hull-allow", || {
+        sys::browser::ask();
+        ui_call(|| {
+            sys::follow::again();
+            follow_theme(false);
+            settings::refresh();
+        });
+    });
+}
+
+/// Windows and other programs take the theme, as far as the settings ask (`sys::follow`). Not for a Hull that only tries
+/// itself out or takes pictures: Windows' colours are the user's own Hull's. `waited`: the wallpaper was read, or could not be.
+fn follow_theme(waited: bool) {
+    let real = with_app(|a| a.opts.use_config && a.opts.quit_after.is_none()).unwrap_or(false) && !film::on() && !shots::active();
+    let c = config::get();
+    // Colours from a wallpaper that is still being read: once they are there. One that could not be read is not waited
+    // for again.
+    static WAITED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let waited = waited || WAITED.load(std::sync::atomic::Ordering::Relaxed);
+    if !real || (c.wallpaper_colours && !waited && !config::wallpaper_read()) {
+        return;
+    }
+    if c.wallpaper_colours {
+        WAITED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    let (background, foreground, accent) = config::colours(&c);
+    sys::follow::sync(sys::follow::Wanted {
+        windows: c.follow_windows,
+        terminal: c.follow_terminal,
+        browser: c.follow_browser,
+        run: c.follow_run.clone(),
+        theme: looks::current(&c).map(|l| l.id).unwrap_or("").into(),
+        // The wallpaper's colours are chosen by what Windows is: it is not told what to be.
+        light: (!c.wallpaper_colours).then(|| sys::palette::light(background)),
+        background,
+        foreground,
+        accent,
+    });
 }
 
 /// What is kept by Windows or in a file, and can change without Hull.
@@ -1217,6 +1262,8 @@ pub fn see_through() {
     }
     // Its page says what is missing.
     settings::refresh();
+    // Dark or light: colours from the wallpaper are other ones now.
+    follow_theme(false);
 }
 
 /// The wallpaper is another one, or the settings ask for it for the first time: its colours are read.
@@ -1238,6 +1285,7 @@ pub fn wallpaper_changed() {
             config::set_wallpaper(w);
             redraw_all();
             island::refit();
+            follow_theme(true);
         });
     });
 }

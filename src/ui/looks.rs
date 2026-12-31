@@ -139,4 +139,32 @@ mod tests {
         c.accent = 1;
         assert!(current(&c).is_none() && next(&c).id == "studio");
     }
+
+    /// What a terminal is given of each theme (`sys::palette`): every colour can be read on the background, and each is
+    /// still the colour it is called.
+    #[test]
+    fn every_theme_makes_a_terminal_that_reads() {
+        use crate::sys::palette::{ANSI, Palette};
+        for l in LOOKS.iter().filter(|l| !l.wallpaper) {
+            let p = Palette::of(l.background, l.foreground, l.accent);
+            for (i, c) in p.ansi.iter().enumerate() {
+                // The first of the sixteen is the "black" a dark terminal draws its own shade with: it need not stand out.
+                let least = match i {
+                    0 if !p.light() => 1.0,
+                    8 => 3.0,
+                    _ => 4.5,
+                };
+                assert!(contrast(l.background, *c) >= least, "{}: {} #{c:06x} {:.1}", l.name, ANSI[i], contrast(l.background, *c));
+            }
+            // Red more red than green or blue, and so on round the wheel.
+            let part = |c: u32, s: u32| (c >> s) & 255;
+            for at in [1, 9] {
+                let (r, g, b) = (p.ansi[at], p.ansi[at + 1], p.ansi[at + 3]);
+                assert!(part(r, 16) > part(r, 8) && part(r, 16) > part(r, 0), "{}: red #{r:06x}", l.name);
+                assert!(part(g, 8) > part(g, 16) && part(g, 8) > part(g, 0), "{}: green #{g:06x}", l.name);
+                assert!(part(b, 0) > part(b, 16), "{}: blue #{b:06x}", l.name);
+            }
+            assert!(contrast(p.selection, l.foreground) >= 4.5, "{}: what is selected {:.1}", l.name, contrast(p.selection, l.foreground));
+        }
+    }
 }

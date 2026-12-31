@@ -81,6 +81,7 @@ pub(super) fn give_back() {
     super::appbar::show_explorer_taskbar();
     super::shell_hide::restore_settings();
     super::shell_hide::release_osd();
+    super::follow::frames_back();
 }
 
 /// Exit code 0 is a clean exit (Hull put everything back itself). Pure.
