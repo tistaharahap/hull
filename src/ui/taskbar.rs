@@ -826,6 +826,7 @@ fn click_task(h: HWND) {
 
 /// Draws every screen's dock (a redraw of any of them draws them all).
 fn render(a: &mut App) {
+    a.dock_reveal.step();
     // Slid away, nobody sees it change: it is drawn as it comes out.
     let away = a.dock_reveal.away(a.taskbar.views.len());
     if away.is_some() && away == a.taskbar.away {

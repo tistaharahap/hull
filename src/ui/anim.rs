@@ -3,8 +3,8 @@
 //! The rules (Studio): strong ease-out for things that appear or respond, ease-in-out for things that move on screen, the
 //! drawer curve for the island's morph; under 300 ms; leaving is faster than arriving; nothing grows from nothing; nothing a
 //! key opens animates at all. With Windows' "Animation effects" off, every duration is zero. One motion is longer and
-//! softer: what flies far across the screen ([`Curve::Flight`]), where a strong ease-out is three large jumps and then
-//! nothing.
+//! softer: what flies far across the screen ([`Tween::fly`]), where a strong ease-out is three large jumps and then nothing.
+//! The windows of Task View fly, and the dock flies out from its edge in the same time.
 //!
 //! What is moving and gets a new target keeps its speed: it slows down, turns and settles as a spring with no bounce
 //! ([`Spring`]). Only what starts from rest follows its curve. So the island, a panel or a page changing its mind half way
@@ -100,6 +100,11 @@ fn bezier(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
     }
     ((ay * t + by) * t + cy) * t
 }
+
+/// A flight out and back, in ms. Longer than Hull's other motions, and on a softer curve: a window crosses half a screen, and
+/// what is under 300 ms on a strong ease-out is seen as three large jumps.
+pub const FLIES_OUT: u32 = 320;
+pub const FLIES_BACK: u32 = 240;
 
 thread_local! {
     static FROZEN: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
@@ -289,6 +294,22 @@ impl Tween {
     /// It began `secs` earlier than it did: what is drawn first is already that far on its way.
     pub fn ahead(&mut self, secs: f64) {
         self.start -= secs;
+    }
+
+    /// Flies out (to 1) or back (to 0), in the frame that is being drawn: said there and not where it was asked for, since what
+    /// is done until the first frame is on the screen would be time lost from the flight. The clock is to be at the screen's
+    /// next refresh ([`to_refresh`]).
+    pub fn fly(&mut self, to: f32) {
+        if (self.value() - to).abs() <= f32::EPSILON {
+            return;
+        }
+        let rests = self.done();
+        self.to(to, if to > 0.5 { FLIES_OUT } else { FLIES_BACK }, Curve::Flight);
+        // The frame before this one showed it at rest, so this is the first step. Turned round half way, it goes on from
+        // where it is.
+        if rests {
+            self.ahead(period());
+        }
     }
 
     pub fn target(&self) -> f32 {
@@ -542,8 +563,8 @@ mod tests {
             let n = (ms / 1000.0 * hz).ceil() as usize;
             (0..n).map(|i| c.ease((i + 1) as f64 * 1000.0 / hz / ms) - c.ease(i as f64 * 1000.0 / hz / ms)).fold(0.0, f64::max)
         };
-        assert!(most(Curve::Flight, 320.0, 60.0) < 0.13, "{}", most(Curve::Flight, 320.0, 60.0));
-        assert!(most(Curve::Flight, 240.0, 60.0) < 0.17, "{}", most(Curve::Flight, 240.0, 60.0));
+        assert!(most(Curve::Flight, FLIES_OUT as f64, 60.0) < 0.13, "{}", most(Curve::Flight, FLIES_OUT as f64, 60.0));
+        assert!(most(Curve::Flight, FLIES_BACK as f64, 60.0) < 0.17, "{}", most(Curve::Flight, FLIES_BACK as f64, 60.0));
         // What it replaced there: more than a quarter in one frame.
         assert!(most(Curve::Out, 260.0, 60.0) > 0.25);
         // It is fast first all the same, and has all but landed well before its end.
