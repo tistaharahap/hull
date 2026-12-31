@@ -265,6 +265,14 @@ fn mix(a: R, b: R, k: f32) -> R {
     R::new(m(a.x, b.x), m(a.y, b.y), m(a.w, b.w), m(a.h, b.h))
 }
 
+/// How much is seen of what Hull adds to the windows (their outlines and names, the small desktops), with the windows `t` of
+/// the way out. It is where they will lie and does not fly with them: so it comes when they are nearly there and goes as
+/// they set off, and no outline stands in a window that has grown past it. Pure.
+fn around(t: f32) -> f32 {
+    let k = ((t - 0.55) / 0.45).clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
+}
+
 // ------------------------------------------------------------------------------------------------------- where things go (pure)
 
 /// Columns and rows for `n` pictures in a `w` x `h` room, near the shape of a screen. Pure.
@@ -781,7 +789,7 @@ fn step(a: &mut App) -> bool {
     }
     let t = o.t.value();
     // What Hull draws is where things will be: it comes and goes as a whole.
-    let alpha = if flat() { 1.0 } else { t };
+    let alpha = if flat() { 1.0 } else { around(t) };
     if let Some(icons) = icons {
         o.dirty = false;
         for vi in 0..o.screens {
@@ -831,18 +839,18 @@ fn pictures(o: &Overview, vi: usize) -> Vec<Shown> {
         let part = Some(RECT { left: v.screen.left - at.left, top: v.screen.top - at.top, right: v.screen.right - at.left, bottom: v.screen.bottom - at.top });
         out.push(Shown { key: 1, of: shell, at: RECT { left: 0, top: 0, right: size.0, bottom: size.1 }, part, strength: strength(1.0 - (1.0 - DIM) * t) });
         for (d, m) in v.minis.iter().enumerate() {
-            out.push(Shown { key: 0x100 + d as u64, of: shell, at: px(*m), part, strength: strength(t) });
+            out.push(Shown { key: 0x100 + d as u64, of: shell, at: px(*m), part, strength: strength(around(t)) });
         }
     }
     // The windows on the small desktops: those of the other ones, and this one's.
     for w in o.away.iter().rev().filter(|w| w.view == vi) {
         if let Some((at, part)) = v.minis.get(w.desk).and_then(|m| small(w.frame, size, px(*m))) {
-            out.push(Shown { key: key(2, w.hwnd), of: w.hwnd, at, part: Some(part), strength: strength(t) });
+            out.push(Shown { key: key(2, w.hwnd), of: w.hwnd, at, part: Some(part), strength: strength(around(t)) });
         }
     }
     for w in o.order.iter().map(|i| &o.wins[*i]).filter(|w| w.view == vi && w.live && !w.gone) {
         if let Some((at, part)) = v.minis.get(o.desktops.1).and_then(|m| small(w.frame, size, px(*m))) {
-            out.push(Shown { key: key(2, w.task.hwnd), of: w.task.hwnd, at, part: Some(part), strength: strength(t) });
+            out.push(Shown { key: key(2, w.task.hwnd), of: w.task.hwnd, at, part: Some(part), strength: strength(around(t)) });
         }
     }
     // The windows themselves, the one in the hand over all.
@@ -1325,6 +1333,14 @@ mod tests {
 
     const SCREEN: (f32, f32) = (1920.0, 1080.0);
     const AREA: R = R { x: 44.0, y: 190.0, w: 1832.0, h: 820.0 };
+
+    #[test]
+    fn what_hull_adds_goes_first_and_comes_last() {
+        assert_eq!((around(0.0), around(0.55), around(1.0)), (0.0, 0.0, 1.0));
+        // Three frames into the flight back (0.85, 0.69, 0.53 of the way) nothing of it is left.
+        assert!(around(0.85) > 0.6 && around(0.69) < 0.3 && around(0.53) == 0.0);
+        assert!((1..=100).all(|i| around(i as f32 / 100.0) >= around((i - 1) as f32 / 100.0)), "it never goes back");
+    }
 
     /// No two over each other, each with room for its name, all in their room.
     fn lie_apart(v: &[R], area: R) {
