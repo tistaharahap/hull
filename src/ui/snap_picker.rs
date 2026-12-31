@@ -117,6 +117,10 @@ pub fn drag_end(target: HWND) -> bool {
 /// Pointer over the work area's top, while dragging: open the picker there, light the zone under the pointer.
 fn drag_tick() {
     let Some(Some((target, size))) = with_app(|a| a.snap.drag) else { return };
+    // Shift and Ctrl drag for joining windows (`tiling`).
+    if super::tiling::steering() {
+        return close();
+    }
     let mut pt = windows::Win32::Foundation::POINT::default();
     unsafe {
         let _ = GetCursorPos(&mut pt);

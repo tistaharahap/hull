@@ -45,6 +45,7 @@ pub mod taskpins;
 pub mod terminal;
 pub mod tasks;
 pub mod thumbs;
+pub mod tile;
 pub mod touchpad;
 pub mod wifi;
 pub mod tray;

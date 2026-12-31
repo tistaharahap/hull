@@ -15,6 +15,7 @@
 //! | control centre | `quick` | status cluster, Win+A |
 //! | notifications panel | `notif` | bell, the island, Win+N |
 //! | snap layouts | `snap_picker` | Win+Z |
+//! | the half a window goes to, the shares of an edge | `tiling` | a marked half, Shift and drag, a pulled edge |
 //! | wallpaper | `backdrop` | Shell mode only: beside Explorer the desktop is Windows' own |
 
 pub mod anim;
@@ -69,6 +70,7 @@ pub mod shots;
 pub mod snap_picker;
 pub mod switcher;
 pub mod taskbar;
+pub mod tiling;
 pub mod tips;
 pub mod topbar;
 pub mod update;
@@ -484,6 +486,7 @@ pub fn shutdown() {
     sys::power::keep_awake(false);
     sys::clip_store::flush();
     sys::keys::uninstall();
+    tiling::stop();
     drop(VOLUME.with(|v| v.take()));
     sys::audio::unfollow_output();
     sys::tray::stop();
@@ -545,7 +548,7 @@ static EDGE_SNAP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 
 /// Window drags: Hull's snap layouts near the top of the screen (beside Explorer, whose snap bar Hull turns off), and in
 /// Shell mode (or with `--edge-snap`) the drop-at-an-edge snapping Explorer would otherwise do.
-fn install_drag_hook(edge: bool) -> windows::Win32::UI::Accessibility::HWINEVENTHOOK {
+pub fn install_drag_hook(edge: bool) -> windows::Win32::UI::Accessibility::HWINEVENTHOOK {
     use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
     EDGE_SNAP.store(edge, std::sync::atomic::Ordering::SeqCst);
     unsafe extern "system" fn on_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id_object: i32, _: i32, _: u32, _: u32) {
@@ -553,17 +556,21 @@ fn install_drag_hook(edge: bool) -> windows::Win32::UI::Accessibility::HWINEVENT
             return;
         }
         if event == EVENT_SYSTEM_MOVESIZESTART {
+            tiling::drag_start(hwnd);
             snap_picker::drag_start(hwnd);
             return;
         }
         if event != EVENT_SYSTEM_MOVESIZEEND {
             return;
         }
-        if snap_picker::drag_end(hwnd) {
+        // Joined, or joined windows moved: it is where it goes. The picker lets go of the drag either way.
+        let (shift, ctrl) = tiling::held_now();
+        let ours = tiling::drag_end(gdi::pointer(), shift, ctrl);
+        if snap_picker::drag_end(if ours { HWND::default() } else { hwnd }) {
             crate::log!("drag snap: placed in a layout zone");
             return;
         }
-        if !EDGE_SNAP.load(std::sync::atomic::Ordering::SeqCst) || !sys::tasks::is_task(hwnd) {
+        if ours || !EDGE_SNAP.load(std::sync::atomic::Ordering::SeqCst) || !sys::tasks::is_task(hwnd) {
             return;
         }
         let mut pt = windows::Win32::Foundation::POINT::default();
@@ -1055,6 +1062,7 @@ pub fn apply_layout_change() {
 
 /// Every always-there window draws again (a setting changed, the screen came back on).
 pub fn redraw_all() {
+    tiling::redraw();
     with_app(|a| {
         (a.taskbar.away, a.topbar.away, a.island.away) = (None, None, false);
         for h in [a.topbar.hwnd, a.island.hwnd, a.taskbar.hwnd, a.quick.hwnd, a.notif.panel, a.launcher.hwnd, a.settings.hwnd] {
@@ -1121,6 +1129,7 @@ pub fn apply_config(c: &config::Config, first: bool) {
     sys::keys::set_chords(&commands::bindings(c).iter().map(|b| b.0).collect::<Vec<_>>());
     sys::keys::set_apps(&commands::held(c));
     sys::snap::set_gap(if c.gaps { c.gap as i32 } else { 0 });
+    tiling::gap_changed();
     sys::keys::set_quick_look(c.quick_look);
     apply_trackpad(c);
     // Pinned apps (their logos), and Do not disturb as the settings say.
