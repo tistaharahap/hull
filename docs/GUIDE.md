@@ -29,7 +29,9 @@ Hull draws on the processor, not the graphics card: that takes less memory and i
 
 Motion follows a few rules: ease-out for things that appear, ease-in-out for things that move, under 300 ms, closing
 faster than opening, nothing grows from nothing, nothing a key opens animates, and with Windows' "Animation effects" off
-nothing moves at all. The top bar, island and dock hide while a full-screen app is in front.
+nothing moves at all. What crosses much of the screen takes a little longer: the windows of Task View fly out in
+320 ms and back in 240, and an auto-hidden dock slides in and out the same way. The top bar, island and dock hide while
+a full-screen app is in front.
 
 Focus and Airplane are Hull's own: Focus keeps notifications from popping up (they still collect in the panel);
 Airplane switches both radios off and back to how they were.
@@ -556,7 +558,7 @@ The desktops along the top are small live pictures of each, with the windows on 
 administrator is moved by going there with it, as Windows lets Hull move none of those from afar.
 
 Opened by a key, Task View is there at once and gone at once. Opened by the pointer or the fingers, the windows fly out
-from where they are (a quarter of a second) and back, the one you picked on top. With Windows' "Animation effects" off
+from where they are (a third of a second) and back, the one you picked on top. With Windows' "Animation effects" off
 nothing flies.
 
 **Screen corners.** Settings > Shortcuts > Screen corners (or `[screen_corners]` in the file) says what each of the four

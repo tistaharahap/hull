@@ -1,5 +1,6 @@
 //! Auto-hide for the dock and the top bar: with it on, a bar gives its strip back to other windows, slides off its edge,
 //! and slides back while the mouse touches that edge or is over the bar (or a panel opened from it is open).
+//! The dock slides in the time and on the curve the windows of Task View fly.
 //!
 //! A bar with nothing on it is hidden the same way, with no edge to touch: it comes out only while something is being
 //! dragged, to take it. While something is dragged both bars are out, whatever the settings.
@@ -14,7 +15,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use super::anim::{Curve, Tween};
+use super::anim::{self, Curve, Tween};
 use super::config::Edge;
 use super::screens::Host;
 use super::{App, gdi, with_app};
@@ -23,13 +24,21 @@ pub const TIMER_AUTOHIDE: usize = 41;
 
 pub struct Reveal {
     pub enabled: bool,
-    pub t: Tween,
+    t: Tween,
+    /// It slides as the windows of Task View fly ([`Tween::fly`]): the dock.
+    flies: bool,
+    /// A flight that begins with the next frame drawn: where to.
+    launch: Option<f32>,
     out_since: Option<Instant>,
 }
 
 impl Reveal {
     pub fn new() -> Reveal {
-        Reveal { enabled: false, t: Tween::new(1.0), out_since: None }
+        Reveal { enabled: false, t: Tween::new(1.0), flies: false, launch: None, out_since: None }
+    }
+
+    pub fn flying() -> Reveal {
+        Reveal { flies: true, ..Reveal::new() }
     }
 
     /// 1 shown, 0 hidden.
@@ -38,12 +47,39 @@ impl Reveal {
     }
 
     pub fn moving(&self) -> bool {
-        self.enabled && !self.t.done()
+        self.enabled && (self.launch.is_some() || !self.t.done())
+    }
+
+    /// Where it goes, or is.
+    fn target(&self) -> f32 {
+        self.launch.unwrap_or(self.t.target())
+    }
+
+    /// Call as a frame begins: one that flies is drawn where it will be when the frame is seen, and sets off if it is to.
+    pub fn step(&mut self) {
+        if !self.flies || !self.moving() {
+            return;
+        }
+        anim::to_refresh();
+        if let Some(to) = self.launch.take() {
+            self.t.fly(to);
+        }
+    }
+
+    fn go(&mut self, to: f32, instant: bool) {
+        self.launch = None;
+        if instant {
+            self.t.set(to);
+        } else if self.flies {
+            self.launch = Some(to);
+        } else {
+            self.t.to(to, if to > 0.5 { 200 } else { 160 }, Curve::Out);
+        }
     }
 
     /// Slid away and still: `n` as it is. Pictures of Hull are taken of what is hidden, too.
     pub fn away(&self, n: usize) -> Option<usize> {
-        (self.enabled && self.t.target() < 0.5 && self.t.done() && !super::shots::active() && !super::film::on()).then_some(n)
+        (self.enabled && self.target() < 0.5 && !self.moving() && !super::shots::active() && !super::film::on()).then_some(n)
     }
 
     /// Where the window of a bar goes whose strip is `rest`: there, or past its edge while it is slid away (`far`: how many
@@ -56,15 +92,15 @@ impl Reveal {
     fn want(&mut self, show: bool, linger_ms: u32, instant: bool) -> bool {
         if show {
             self.out_since = None;
-            if self.t.target() < 0.5 {
-                if instant { self.t.set(1.0) } else { self.t.to(1.0, 200, Curve::Out) }
+            if self.target() < 0.5 {
+                self.go(1.0, instant);
                 return true;
             }
             return false;
         }
         let since = *self.out_since.get_or_insert_with(Instant::now);
-        if self.t.target() > 0.5 && (instant || since.elapsed() >= Duration::from_millis(linger_ms as u64)) {
-            if instant { self.t.set(0.0) } else { self.t.to(0.0, 160, Curve::Out) }
+        if self.target() > 0.5 && (instant || since.elapsed() >= Duration::from_millis(linger_ms as u64)) {
+            self.go(0.0, instant);
             return true;
         }
         false
@@ -225,9 +261,9 @@ pub fn configure(a: &mut App) {
             r.enabled = on;
             r.out_since = None;
             if on {
-                r.t.to(0.0, 160, Curve::Out);
+                r.go(0.0, false);
             } else {
-                r.t.set(1.0);
+                r.go(1.0, true);
             }
         }
     }
@@ -282,7 +318,7 @@ pub fn poll() {
         let mut held = false;
         if a.dock_reveal.enabled {
             let t = gdi::px(a.taskbar.hwnd, super::taskbar::thickness() as i32);
-            let shown = a.dock_reveal.t.target() > 0.5;
+            let shown = a.dock_reveal.target() > 0.5;
             let over = at_edge(&ds, cfg.dock_edge, &pt, 2) || (shown && at_edge(&ds, cfg.dock_edge, &pt, t));
             let keep = a.launcher.open || a.peek.showing() || host == Some(Host::Dock) || (shown && menu);
             held |= dragging || (!dock_empty && keep);
@@ -292,7 +328,7 @@ pub fn poll() {
         }
         if a.bar_reveal.enabled {
             let t = gdi::px(a.topbar.hwnd, super::topbar::thickness() as i32);
-            let shown = a.bar_reveal.t.target() > 0.5;
+            let shown = a.bar_reveal.target() > 0.5;
             let over = at_edge(&bs, cfg.bar_edge, &pt, 2) || (shown && at_edge(&bs, cfg.bar_edge, &pt, t));
             let keep = host == Some(Host::Bar) || (shown && menu);
             held |= dragging || (!bar_empty && keep);
@@ -302,13 +338,13 @@ pub fn poll() {
             }
         }
         // Both hidden and still, the pointer away and nothing open that needs them: sleep until an edge is touched.
-        let still = |r: &Reveal| !r.enabled || (r.t.target() < 0.5 && r.t.done());
+        let still = |r: &Reveal| !r.enabled || (r.target() < 0.5 && !r.moving());
         if still(&a.dock_reveal) && still(&a.bar_reveal) && !held {
             sleep_(a);
             return;
         }
         // Out, and going nowhere as long as the pointer rests there.
-        let settled = |r: &Reveal| !r.enabled || r.t.done() && (r.t.target() < 0.5 || r.out_since.is_none());
+        let settled = |r: &Reveal| !r.enabled || !r.moving() && (r.target() < 0.5 || r.out_since.is_none());
         let rests = STILL.with(|s| {
             let (was, n) = s.get();
             let n = if was == (pt.x, pt.y) { n.saturating_add(1) } else { 0 };
@@ -334,6 +370,32 @@ mod tests {
         assert!(!r.want(false, 60_000, false), "it stays for a while");
         assert!(r.want(false, 60_000, true) && r.value() == 0.0 && !r.moving(), "gone, with nothing in between");
         assert!(r.want(true, 60_000, true) && r.value() == 1.0 && !r.moving());
+    }
+
+    #[test]
+    fn the_dock_slides_as_task_view_flies() {
+        if anim::reduced() {
+            return;
+        }
+        let mut r = Reveal { enabled: true, ..Reveal::flying() };
+        for (show, at_first) in [(false, 1.0), (true, 0.0)] {
+            assert!(r.want(show, 0, false) && !r.want(show, 0, false), "said once");
+            std::thread::sleep(Duration::from_millis(30));
+            assert!(r.value() == at_first && r.moving() && r.away(1).is_none(), "it waits for its first frame");
+            r.step();
+            let mut flight = Tween::new(at_first);
+            flight.fly(1.0 - at_first);
+            assert!((r.value() - flight.value()).abs() < 1e-4 && r.value() != at_first, "{} {}", r.value(), flight.value());
+            anim::thaw();
+            std::thread::sleep(Duration::from_millis(anim::FLIES_OUT as u64 + 30));
+            assert!(!r.moving() && r.value() == 1.0 - at_first);
+        }
+        // Wanted and not wanted before a frame came: it stays where it is.
+        r.want(false, 0, false);
+        r.want(true, 0, false);
+        r.step();
+        anim::thaw();
+        assert!(!r.moving() && r.value() == 1.0);
     }
 
     #[test]

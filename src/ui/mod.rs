@@ -304,7 +304,7 @@ pub fn run(opts: Options) {
         welcome: welcome::Welcome::create(),
         quicklook: quicklook::QuickLook::create(),
         settings: settings::Settings::create(),
-        dock_reveal: autohide::Reveal::new(),
+        dock_reveal: autohide::Reveal::flying(),
         bar_reveal: autohide::Reveal::new(),
         extras: Default::default(),
         keep_awake: false,
