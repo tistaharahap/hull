@@ -142,6 +142,54 @@ pub fn hidden() -> Vec<HWND> {
     all
 }
 
+/// Every window that would be a task but for being hidden by Windows (cloaked), minimized ones too, front to back: those on
+/// another virtual desktop, and Store apps that sleep. What Hull keeps of a window is kept while it is among these.
+pub fn cloaked() -> Vec<HWND> {
+    if crate::ui::film::on() {
+        return Vec::new();
+    }
+    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let v = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
+        v.push(hwnd);
+        BOOL(1)
+    }
+    let mut all: Vec<HWND> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut all as *mut _ as isize));
+    }
+    let me = std::process::id();
+    all.retain(|&h| unsafe {
+        if !IsWindowVisible(h).as_bool() || !is_cloaked(h) || util::window_pid(h) == me {
+            return false;
+        }
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        let owner = GetWindow(h, GW_OWNER).unwrap_or_default();
+        let mut rc = RECT::default();
+        let _ = GetWindowRect(h, &mut rc);
+        is_task_style(true, false, !owner.is_invalid(), ex, GetWindowTextLengthW(h) == 0, rc.right > rc.left && rc.bottom > rc.top, IsIconic(h).as_bool())
+    });
+    all
+}
+
+/// The task windows on the other virtual desktops, front to back, each with its desktop (counted from 0). A Store app
+/// that sleeps is on none, and is left out.
+pub fn elsewhere() -> Vec<(Task, usize)> {
+    let all = cloaked();
+    if all.is_empty() {
+        return Vec::new();
+    }
+    let shown = super::desktops::read().1;
+    let on = super::desktops::of(&all);
+    all.into_iter()
+        .zip(on)
+        .filter_map(|(h, d)| {
+            let d = d.filter(|d| *d != shown)?;
+            let pid = util::window_pid(h);
+            Some((Task { hwnd: h, title: util::window_text(h), pid, exe: util::process_path(pid), minimized: unsafe { IsIconic(h).as_bool() } }, d))
+        })
+        .collect()
+}
+
 /// The window in front.
 pub fn front() -> HWND {
     crate::ui::film::front().unwrap_or_else(|| unsafe { GetForegroundWindow() })

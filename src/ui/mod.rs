@@ -11,6 +11,7 @@
 //! | colour picker | `picker` | Win+Shift+C |
 //! | search palette | `launcher` | dock's search button, Win tap, Win+R |
 //! | Alt+Tab switcher | `switcher` | Alt+Tab (keyboard layer) |
+//! | App switcher | `switcher` (`apps`) | its shortcut, held (keyboard layer); Win+Tab under the Omarchy keys |
 //! | control centre | `quick` | status cluster, Win+A |
 //! | notifications panel | `notif` | bell, the island, Win+N |
 //! | snap layouts | `snap_picker` | Win+Z |
@@ -595,6 +596,7 @@ pub fn on_key(kind: usize, value: isize) {
         Out::WinTap => on_chord(commands::WINKEY),
         Out::SwitchNext(back) => switcher::next(back, false),
         Out::SwitchApp(back) => switcher::next(back, true),
+        Out::Apps(back) => switcher::apps(back),
         Out::SwitchArrow(vk) => switcher::arrow(vk),
         Out::SwitchType(vk) => switcher::typed(vk),
         Out::SwitchCommit => switcher::commit(),
@@ -1116,6 +1118,7 @@ pub fn apply_config(c: &config::Config, first: bool) {
     }
     quick::apply_state(c);
     sys::keys::set_chords(&commands::bindings(c).iter().map(|b| b.0).collect::<Vec<_>>());
+    sys::keys::set_apps(&commands::held(c));
     sys::snap::set_gap(if c.gaps { c.gap as i32 } else { 0 });
     sys::keys::set_quick_look(c.quick_look);
     apply_trackpad(c);

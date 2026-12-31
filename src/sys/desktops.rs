@@ -89,6 +89,49 @@ pub fn back() -> bool {
     }
 }
 
+/// Goes to the desktop a window is on and gives that window the keyboard, on a worker (the app switcher, for an app whose
+/// windows are on another desktop). A window on the desktop shown, or on every one, only comes to the front.
+pub fn follow(hwnd: HWND) {
+    let h = hwnd.0 as isize;
+    worker(move || follow_now(HWND(h as *mut _)));
+}
+
+/// The same, done when it returns. Waits: not for the UI thread.
+pub fn follow_now(hwnd: HWND) {
+    use crate::sys::tasks::{activate, in_front};
+    let to = {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let (to, shown) = crate::util::with_mta(|| {
+            let (to, at) = (of(&[hwnd])[0], read().1);
+            // Asked of Explorer, the desktop is shown at once: no slide, and none of the desktops between.
+            let shown = match to.filter(|to| *to != at) {
+                Some(to) => straight::Desks::open().and_then(|all| all.show(to)),
+                None => Ok(()),
+            };
+            (to, shown)
+        });
+        if let Err(e) = &shown {
+            crate::log!("desktops: Explorer was not asked ({e}): Windows goes there with the window");
+        }
+        activate(hwnd);
+        // Windows itself goes to the desktop of a window that comes to the front. Where neither did, the keys do.
+        if let Some(to) = to
+            && !wait_until(1500, || read().1 == to)
+            && walk(to, false)
+        {
+            activate(hwnd);
+        }
+        to
+    };
+    // Arriving, Windows may hand the keyboard to the window that had it last on that desktop: the one chosen keeps it.
+    let has = wait_until(500, || in_front(hwnd));
+    let taken = has && wait_until(250, || !in_front(hwnd));
+    if !has || taken {
+        activate(hwnd);
+    }
+    crate::log!("desktops: went to a window on desktop {:?}; it had the keyboard at once: {}", to.map(|d| d + 1), has && !taken);
+}
+
 /// Changing desktop waits for Windows: on a thread of its own.
 fn worker(f: impl FnOnce() + Send + 'static) {
     std::thread::spawn(f);

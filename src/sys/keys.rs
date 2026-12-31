@@ -12,6 +12,8 @@
 //!   down here and comes up there. So what Hull believes to be held is checked against the keyboard itself when Windows is
 //!   unlocked, and before the first key after a while without any.
 //! - Injected keys (other programs' `SendInput`, including our own mask) pass untouched.
+//! - The app switcher's shortcut (Win+Tab under the Omarchy keys) is no plain chord: while the Win, Alt or Ctrl of it stays
+//!   down the switcher stays open and the keys are the switcher's, as under Alt+Tab. Letting go picks.
 //! - The callback does nothing slow: no allocation, no lock, no logging, no COM. It decides, posts one message, and returns.
 //!   Windows silently removes a hook that is too slow.
 
@@ -62,12 +64,15 @@ pub enum Out {
     SwitchNext(bool),
     /// Alt+` (or Alt+~ when `true`): the same, with only the windows of the app in front.
     SwitchApp(bool),
+    /// The app switcher's own shortcut, held (`true`: with Shift, or the key above Tab): open it with one icon for each
+    /// app, whatever desktop its windows are on, or move in it.
+    Apps(bool),
     /// An arrow while the switcher is open.
     SwitchArrow(u32),
     /// A letter, a digit, Space, Backspace or Delete while the switcher is open: it narrows the windows, picks one by its
     /// number, or closes one.
     SwitchType(u32),
-    /// Alt released, or Enter: pick the selected window.
+    /// What held the switcher open was let go of (Alt; the app switcher's Win), or Enter: pick what is chosen.
     SwitchCommit,
     /// Esc: close the switcher without switching.
     SwitchCancel,
@@ -97,6 +102,7 @@ impl Out {
             Out::Look => (11, 0),
             Out::LookAway => (12, 0),
             Out::LookMoved => (13, 0),
+            Out::Apps(back) => (14, back as isize),
         }
     }
 
@@ -115,6 +121,7 @@ impl Out {
             11 => Out::Look,
             12 => Out::LookAway,
             13 => Out::LookMoved,
+            14 => Out::Apps(v != 0),
             _ => return None,
         })
     }
@@ -131,6 +138,8 @@ pub struct Config {
     pub on_files: bool,
     /// A file shows.
     pub looking: bool,
+    /// The shortcuts of the app switcher (0: none). While what is held of one stays down, the switcher stays open.
+    pub apps: [u32; MOST_APPS],
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -142,6 +151,10 @@ pub struct State {
     shift_down: bool,
     ctrl_down: bool,
     switcher: bool,
+    /// What holds the switcher open (ALT, WIN, CTRL): letting go of one of them picks.
+    hold: u32,
+    /// The key that opened the app switcher and moves on in it (0: Alt+Tab opened it, with the windows).
+    key: u32,
     /// The mask was already sent for this Win or Alt hold.
     masked: bool,
     /// A shortcut with Alt was swallowed: its release must not open the app's menu.
@@ -181,6 +194,16 @@ fn is_ctrl(vk: u32) -> bool {
 /// whole key set and the user's own on top (`ui::commands::bindings` is tested to fit).
 static CHORDS: [AtomicU32; MOST_CHORDS] = [const { AtomicU32::new(0) }; MOST_CHORDS];
 pub const MOST_CHORDS: usize = 512;
+/// The shortcuts of the app switcher among them. One more than these would be a plain shortcut, which holds nothing open.
+pub const MOST_APPS: usize = 4;
+static APPS: [AtomicU32; MOST_APPS] = [const { AtomicU32::new(0) }; MOST_APPS];
+
+/// Sets the shortcuts that open the app switcher and hold it open.
+pub fn set_apps(v: &[u32]) {
+    for (i, slot) in APPS.iter().enumerate() {
+        slot.store(v.get(i).copied().unwrap_or(0), Ordering::Relaxed);
+    }
+}
 /// Settings is listening for a new shortcut.
 static RECORDING: AtomicBool = AtomicBool::new(false);
 
@@ -246,7 +269,11 @@ pub fn step(mut s: State, vk: u32, down: bool, injected: bool, cfg: Config, reco
                 s.masked = false;
             }
         } else {
-            if s.win_down && !s.win_chord && recording {
+            if s.switcher && s.hold & WIN != 0 {
+                s.shut();
+                a.post = Some(Out::SwitchCommit);
+                a.mask = true;
+            } else if s.win_down && !s.win_chord && recording {
                 a.post = Some(Out::Recorded(WIN));
                 a.mask = true;
             } else if s.win_down && !s.win_chord && cfg.win_keys && taken(WIN) {
@@ -274,6 +301,10 @@ pub fn step(mut s: State, vk: u32, down: bool, injected: bool, cfg: Config, reco
         if s.win_down && down {
             s.win_chord = true;
         }
+        if !down && s.switcher && s.hold & CTRL != 0 {
+            s.shut();
+            a.post = Some(Out::SwitchCommit);
+        }
         return (s, a);
     }
     if is_alt(vk) {
@@ -287,8 +318,8 @@ pub fn step(mut s: State, vk: u32, down: bool, injected: bool, cfg: Config, reco
             }
         } else {
             s.alt_down = false;
-            if s.switcher {
-                s.switcher = false;
+            if s.switcher && s.hold & ALT != 0 {
+                s.shut();
                 a.post = Some(Out::SwitchCommit);
                 a.mask = true;
             }
@@ -300,6 +331,28 @@ pub fn step(mut s: State, vk: u32, down: bool, injected: bool, cfg: Config, reco
     // Any other key.
     if s.win_down && down {
         s.win_chord = true;
+    }
+    // The app switcher. Its shortcut opens it, and it stays open while the Win, Alt or Ctrl of that shortcut is held: the
+    // same key moves on, and goes back with Shift, as the key above Tab does.
+    if down && !recording && (cfg.win_keys || !s.win_down) {
+        let held = if s.win_down { WIN } else { 0 } | if s.ctrl_down { CTRL } else { 0 } | if s.alt_down { ALT } else { 0 };
+        let shift = if s.shift_down { SHIFT } else { 0 };
+        let is = |c: u32| cfg.apps.contains(&c);
+        let moves = s.switcher && s.key != 0 && (vk == s.key || vk == VK_TILDE_);
+        // With Shift it opens going back, unless that is a shortcut of its own.
+        let back = shift != 0 && !is(held | shift | vk) && is(held | vk) && !taken(held | shift | vk);
+        let opens = !s.switcher && held != 0 && (is(held | shift | vk) || back);
+        if moves || opens {
+            a.post = Some(Out::Apps(if moves { s.shift_down || vk != s.key } else { back }));
+            if opens {
+                (s.switcher, s.hold, s.key) = (true, held, vk);
+                s.masked = s.win_down;
+                s.mask_alt = s.alt_down;
+            }
+            s.swallowed = Some(vk);
+            a.swallow = true;
+            return (s, a);
+        }
     }
     if down && !s.switcher {
         let mods = if s.win_down { WIN } else { 0 } | if s.ctrl_down { CTRL } else { 0 } | if s.alt_down { ALT } else { 0 } | if s.shift_down { SHIFT } else { 0 };
@@ -328,7 +381,7 @@ pub fn step(mut s: State, vk: u32, down: bool, injected: bool, cfg: Config, reco
         return (s, a);
     }
     if cfg.alt_tab && s.alt_down && !s.win_down && !s.ctrl_down && (vk == VK_TAB_ || vk == VK_TILDE_) && down {
-        s.switcher = true;
+        (s.switcher, s.hold, s.key) = (true, ALT, 0);
         s.swallowed = Some(vk);
         a.swallow = true;
         a.post = Some(if vk == VK_TAB_ { Out::SwitchNext(s.shift_down) } else { Out::SwitchApp(s.shift_down) });
@@ -337,7 +390,7 @@ pub fn step(mut s: State, vk: u32, down: bool, injected: bool, cfg: Config, reco
     if s.switcher && down {
         match vk {
             VK_ESC_ => {
-                s.switcher = false;
+                s.shut();
                 s.swallowed = Some(vk);
                 a.swallow = true;
                 a.post = Some(Out::SwitchCancel);
@@ -345,7 +398,7 @@ pub fn step(mut s: State, vk: u32, down: bool, injected: bool, cfg: Config, reco
                 s.mask_alt = s.alt_down;
             }
             VK_ENTER_ => {
-                s.switcher = false;
+                s.shut();
                 s.swallowed = Some(vk);
                 a.swallow = true;
                 a.post = Some(Out::SwitchCommit);
@@ -376,10 +429,20 @@ impl State {
     fn holds(&self) -> bool {
         self.win_down || self.alt_down || self.shift_down || self.ctrl_down || self.switcher || self.swallowed.is_some()
     }
+
+    /// The switcher is closed: nothing holds it open any more.
+    fn shut(&mut self) {
+        (self.switcher, self.hold, self.key) = (false, 0, 0);
+    }
+
+    /// Whether all that holds the switcher open is still down.
+    fn holding(&self) -> bool {
+        (self.hold & ALT == 0 || self.alt_down) && (self.hold & WIN == 0 || self.win_down) && (self.hold & CTRL == 0 || self.ctrl_down)
+    }
 }
 
-/// What is really held, after a time Hull heard nothing: a key let go of meanwhile is let go of here too, and Alt+Tab
-/// without Alt closes. `held`: whether a key is down now. Pure.
+/// What is really held, after a time Hull heard nothing: a key let go of meanwhile is let go of here too, and a switcher
+/// without the key that held it open closes. `held`: whether a key is down now. Pure.
 pub fn resync(mut s: State, held: impl Fn(u32) -> bool) -> (State, Option<Out>) {
     if !held(VK_LWIN_) && !held(VK_RWIN_) {
         (s.win_down, s.win_chord, s.masked) = (false, false, false);
@@ -392,8 +455,10 @@ pub fn resync(mut s: State, held: impl Fn(u32) -> bool) -> (State, Option<Out>) 
         s.mask_alt = false;
         s.masked = false;
     }
-    let left_open = s.switcher && !s.alt_down;
-    s.switcher &= !left_open;
+    let left_open = s.switcher && !s.holding();
+    if left_open {
+        s.shut();
+    }
     (s, left_open.then_some(Out::SwitchCancel))
 }
 
@@ -646,7 +711,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
         if down && !injected && writes(kb.vkCode) && HELD.load(Ordering::Relaxed) & 0x3F == 0 {
             WROTE.with(|w| w.set(Some(kb.time)));
         }
-        let cfg = Config { alt_tab: ALT_TAB.load(Ordering::Relaxed), win_keys: WIN_KEYS.load(Ordering::Relaxed), media_keys: MEDIA_KEYS.load(Ordering::Relaxed), on_files, looking };
+        let cfg = Config { alt_tab: ALT_TAB.load(Ordering::Relaxed), win_keys: WIN_KEYS.load(Ordering::Relaxed), media_keys: MEDIA_KEYS.load(Ordering::Relaxed), on_files, looking, apps: std::array::from_fn(|i| APPS[i].load(Ordering::Relaxed)) };
         let (next, act) = STATE.with(|s| {
             let (n, a) = step(s.get(), kb.vkCode, down, injected, cfg, RECORDING.load(Ordering::Relaxed), is_chord);
             s.set(n);
@@ -675,7 +740,9 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
 mod tests {
     use super::*;
 
-    const ON: Config = Config { alt_tab: true, win_keys: true, media_keys: true, on_files: false, looking: false };
+    const ON: Config = Config { alt_tab: true, win_keys: true, media_keys: true, on_files: false, looking: false, apps: [0; MOST_APPS] };
+    /// The same with the app switcher on Win+Tab, as under the Omarchy keys.
+    const APPS_ON: Config = Config { apps: [WIN | VK_TAB_, 0, 0, 0], ..ON };
 
     /// Win alone, Win+E, Win+Tab, Win+X and Ctrl+Alt+T are Hull's.
     fn taken(c: u32) -> bool {
@@ -764,6 +831,89 @@ mod tests {
         // Without Alt it is typed.
         let a = run(&[(VK_TILDE_, true), (VK_TILDE_, false)], ON);
         assert!(a.iter().all(|x| !x.swallow && x.post.is_none()));
+    }
+
+    /// As `run`, with the shortcuts `taken` says are Hull's.
+    fn run_with(events: &[(u32, bool)], cfg: Config, taken: impl Fn(u32) -> bool) -> Vec<Action> {
+        let mut s = State::default();
+        events
+            .iter()
+            .map(|&(vk, down)| {
+                let (n, a) = step(s, vk, down, false, cfg, false, &taken);
+                s = n;
+                a
+            })
+            .collect()
+    }
+
+    #[test]
+    fn win_tab_held_is_the_app_switcher() {
+        // Win stays down: Tab opens it and moves on, Shift+Tab and the key above Tab go back, letting go of Win picks.
+        let (win, tab, shift, tilde) = (VK_LWIN_, VK_TAB_, VK_LSHIFT_, VK_TILDE_);
+        let a = run(&[(win, true), (tab, true), (tab, true), (tab, false), (tab, true), (tab, false), (shift, true), (tab, true), (tab, false), (shift, false), (tilde, true), (tilde, false), (win, false)], APPS_ON);
+        assert_eq!((a[1].post, a[1].swallow), (Some(Out::Apps(false)), true));
+        assert!(a[2].swallow && a[2].post.is_none() && a[3].swallow, "a key held down moves once");
+        assert_eq!(a[4].post, Some(Out::Apps(false)));
+        assert_eq!(a[7].post, Some(Out::Apps(true)));
+        assert_eq!((a[10].post, a[10].swallow, a[11].swallow), (Some(Out::Apps(true)), true, true));
+        // Win itself is never swallowed, and Start stays closed.
+        assert_eq!((a[12].post, a[12].mask, a[12].swallow), (Some(Out::SwitchCommit), true, false));
+        // Where the switcher has no such shortcut, Win+Tab is the plain one it was.
+        assert_eq!(run(&[(win, true), (tab, true)], ON)[1].post, Some(Out::Chord(WIN | VK_TAB_)));
+        // With the Windows keys left to Windows, this one is too.
+        assert_eq!(run(&[(win, true), (tab, true)], Config { win_keys: false, ..APPS_ON })[1], Action::default());
+    }
+
+    #[test]
+    fn win_shift_tab_opens_the_app_switcher_going_back() {
+        let keys = [(VK_LWIN_, true), (VK_LSHIFT_, true), (VK_TAB_, true), (VK_TAB_, false), (VK_LSHIFT_, false), (VK_LWIN_, false)];
+        let a = run(&keys, APPS_ON);
+        assert_eq!((a[2].post, a[2].swallow), (Some(Out::Apps(true)), true));
+        assert_eq!(a[4], Action::default(), "Shift holds nothing open");
+        assert_eq!(a[5].post, Some(Out::SwitchCommit));
+        // Unless Win+Shift+Tab is a shortcut of its own.
+        let a = run_with(&keys, APPS_ON, |c| c == WIN | SHIFT | VK_TAB_);
+        assert_eq!(a[2].post, Some(Out::Chord(WIN | SHIFT | VK_TAB_)));
+        assert!(a[5].post.is_none() && a[5].mask);
+    }
+
+    #[test]
+    fn keys_in_the_app_switcher_are_its_own() {
+        // Win+Q closes a window under the Omarchy keys. While the switcher is open, Q is the switcher's.
+        let (win, tab, q) = (VK_LWIN_, VK_TAB_, 0x51);
+        let keys = [(win, true), (tab, true), (tab, false), (q, true), (q, false), (0x27, true), (0x27, false), (VK_ESC_, true), (VK_ESC_, false), (q, true), (q, false), (win, false)];
+        let a = run_with(&keys, APPS_ON, |c| c == WIN | q);
+        assert_eq!((a[3].post, a[3].swallow, a[4].swallow), (Some(Out::SwitchType(q)), true, true));
+        assert_eq!((a[5].post, a[5].swallow), (Some(Out::SwitchArrow(0x27)), true));
+        assert_eq!(a[7].post, Some(Out::SwitchCancel));
+        // Closed with Esc while Win is still down: Q is the shortcut again, and letting go of Win picks nothing.
+        assert_eq!(a[9].post, Some(Out::Chord(WIN | q)));
+        assert!(a[11].post.is_none() && a[11].mask);
+    }
+
+    #[test]
+    fn enter_picks_in_the_app_switcher_and_win_opens_nothing_after() {
+        let a = run(&[(VK_LWIN_, true), (VK_TAB_, true), (VK_TAB_, false), (VK_ENTER_, true), (VK_ENTER_, false), (VK_LWIN_, false)], APPS_ON);
+        assert_eq!((a[3].post, a[3].swallow), (Some(Out::SwitchCommit), true));
+        assert!(a[5].post.is_none() && a[5].mask, "no second pick, and no Start");
+    }
+
+    #[test]
+    fn the_app_switcher_closes_when_win_went_unheard() {
+        let s = [(VK_LWIN_, true), (VK_TAB_, true), (VK_TAB_, false)].iter().fold(State::default(), |s, &(vk, down)| step(s, vk, down, false, APPS_ON, false, taken).0);
+        assert!(s.switcher && s.hold == WIN);
+        assert_eq!(resync(s, |_| false), (State::default(), Some(Out::SwitchCancel)));
+        // Alt is no part of what holds it: Win still down keeps it open.
+        assert_eq!(resync(s, |vk| vk == VK_LWIN_), (s, None));
+    }
+
+    #[test]
+    fn alt_tab_is_not_held_by_win() {
+        // Alt+Tab, then Win pressed and let go of: the windows stay up until Alt goes.
+        let a = run(&[(VK_LALT_, true), (VK_TAB_, true), (VK_TAB_, false), (VK_LWIN_, true), (VK_LWIN_, false), (VK_LALT_, false)], APPS_ON);
+        assert_eq!(a[1].post, Some(Out::SwitchNext(false)));
+        assert!(a[4].post.is_none());
+        assert_eq!(a[5].post, Some(Out::SwitchCommit));
     }
 
     #[test]
