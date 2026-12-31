@@ -14,8 +14,9 @@ Shortcuts: desktops by number, windows swapped and resized by key, and keys that
 [The guide](docs/GUIDE.md) describes all of it, and the [release notes](docs/releases) say what changed in each version.
 
 My builds are on [this fork's releases page](https://github.com/tistaharahap/hull/releases/latest), for Windows 11 on an x64
-PC. To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md). The updater inside the app and `scripts/install.ps1` still
-fetch the original Hull, so leave **Update automatically** off to stay on this fork.
+PC. From 3.5.1 on, **Check** and **Update automatically** in Settings > Updates and about fetch new versions from this fork,
+and so does [the install script](scripts/install.ps1). Versions before that fetch the original Hull, so install 3.5.1 or later
+by hand once. To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Hull is [MIT licensed](LICENSE), and the credit for it goes to vyeos and the projects
 [the original thanks](https://github.com/vyeos/hull#thanks). It comes with

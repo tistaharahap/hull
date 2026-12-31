@@ -14,7 +14,8 @@ use windows::core::{HSTRING, w};
 use super::web;
 use crate::cli::json::J;
 
-const REPO: &str = "vyeos/hull";
+/// The fork this Hull is built from, not the original (vyeos/hull): its releases are other programs with other versions.
+const REPO: &str = "tistaharahap/hull";
 const SETUP: &str = "hull-windows-x64-setup.exe";
 const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{F26EF57E-FAF4-4658-A169-3370183CFA95}_is1";
 /// No release of Hull is anywhere near this big.

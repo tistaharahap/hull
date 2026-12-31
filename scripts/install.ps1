@@ -1,11 +1,11 @@
 # Installs (or updates) Hull for the current user by downloading the latest
 # release's installer and running it silently.
 #
-#   irm https://raw.githubusercontent.com/vyeos/hull/main/scripts/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/tistaharahap/hull/main/scripts/install.ps1 | iex
 #
 # To uninstall (same as Settings > Apps > Hull > Uninstall):
 #
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/vyeos/hull/main/scripts/install.ps1))) -Uninstall
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/tistaharahap/hull/main/scripts/install.ps1))) -Uninstall
 #
 # The installer puts Hull in %LOCALAPPDATA%\Programs\Hull and adds a Start
 # menu entry, `hull` on PATH and an entry in Settings > Apps. Nothing here
@@ -20,7 +20,7 @@ param(
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue" # Invoke-WebRequest is far slower with the progress bar
 
-$repo = "vyeos/hull"
+$repo = "tistaharahap/hull"
 $uninstallKey = "Software\Microsoft\Windows\CurrentVersion\Uninstall\{F26EF57E-FAF4-4658-A169-3370183CFA95}_is1"
 
 function Get-UninstallEntry {
