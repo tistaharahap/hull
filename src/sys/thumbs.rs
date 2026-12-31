@@ -92,6 +92,8 @@ pub struct Shown {
 /// Live pictures in one window of ours, by a key of the caller's, so that a window can be shown more than once (large, and
 /// small on its desktop). They lie over each other in the order they are asked for, the last one on top: DWM draws them in
 /// the order they were made, so one that is to lie higher than it does is made again, with all that are to lie over it.
+/// One that is made again is there twice for a moment, never not at all: the old one goes when the new one is placed, so
+/// that no frame of Windows' own shows the window missing.
 #[derive(Default)]
 pub struct Stack {
     live: Vec<(Shown, isize)>,
@@ -108,15 +110,8 @@ impl Stack {
         let want: Vec<Shown> = want.iter().filter(|w| !self.failed.contains(&w.key)).copied().collect();
         let id = |s: &Shown| (s.key, s.of.0 as isize);
         let stay = kept(&self.live.iter().map(|l| id(&l.0)).collect::<Vec<_>>(), &want.iter().map(id).collect::<Vec<_>>());
-        self.live.retain(|(l, t)| {
-            let keep = want[..stay].iter().any(|w| id(w) == id(l));
-            if !keep {
-                unsafe {
-                    let _ = DwmUnregisterThumbnail(*t);
-                }
-            }
-            keep
-        });
+        let (keep, go): (Vec<_>, Vec<_>) = std::mem::take(&mut self.live).into_iter().partition(|(l, _)| want[..stay].iter().any(|w| id(w) == id(l)));
+        self.live = keep;
         for w in &want {
             let i = match self.live.iter().position(|l| l.0.key == w.key) {
                 Some(i) => i,
@@ -145,6 +140,11 @@ impl Stack {
                 let _ = DwmUpdateThumbnailProperties(self.live[i].1, &p);
             }
             self.live[i].0 = *w;
+        }
+        for (_, t) in go {
+            unsafe {
+                let _ = DwmUnregisterThumbnail(t);
+            }
         }
     }
 
@@ -200,6 +200,9 @@ mod tests {
         assert_eq!(kept(&[1, 2, 3, 4], &[1, 4, 2, 3]), 2, "one goes down: those over it again");
         assert_eq!(kept(&[1, 2, 3], &[1, 3]), 2, "one that went from between them");
         assert_eq!(kept(&[1, 2, 3], &[1, 2, 5, 3]), 2, "a new one between: it and those over it");
+        // Task View: three small pictures under three large ones, and the window gone to comes to the top.
+        assert_eq!(kept(&[11, 12, 13, 21, 22, 23], &[11, 12, 13, 21, 23, 22]), 5, "its large picture alone is made again");
+        assert_eq!(kept(&[11, 12, 13, 21, 22, 23], &[11, 13, 12, 21, 23, 22]), 2, "its small one moved too: every large one again");
     }
 
     #[test]

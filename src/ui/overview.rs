@@ -15,10 +15,14 @@
 //! where they are to their places (320 ms) and back (240 ms): only the pictures are placed anew each frame, which costs
 //! Windows about a millisecond for a dozen; what Hull draws is drawn once and fades. The flight begins with the first frame
 //! drawn once the view is on the screen, and each frame is where the windows are at the refresh that shows it.
+//!
+//! When a window goes (closed, or dropped on a desktop) the pictures that stay glide to their new places the same way
+//! (260 ms). Drawing a screen of names again takes most of a frame's time, so it is not done while pictures move: the names
+//! of those that glide step aside and are back when they land, and what the pointer is on is marked when they have landed.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -45,7 +49,9 @@ const MINI: f32 = 78.0;
 const DIM: f32 = 0.42;
 /// A window that does not fit what was typed.
 const FAINT: u8 = 56;
-const SHIFTS: u32 = 220;
+/// How long the pictures that stay glide to their new places, on the flight's curve: at 60 frames a second no frame carries
+/// more than 15% of the way (220 ms of ease-in-out carried 32% in one, and half the way in two).
+const SHIFTS: u32 = 260;
 const TIMER_REFRESH: usize = 1;
 const TIMER_AGAIN: usize = 2;
 /// Words right on the dimmed desktop, which is dark in a light theme too.
@@ -143,6 +149,17 @@ pub struct Overview {
     /// A flight that begins with the next frame drawn: where to. Its clock starts there and not where it was asked for,
     /// since by the time the view is on the screen and has the keyboard a third of the flight would be over.
     launch: Option<f32>,
+    /// A glide that begins with the next frame drawn, for the same reason: finding the windows and drawing the names again
+    /// take time, and all of it would show as one large first step.
+    glide: bool,
+    /// The window gone to, on the way back: its picture lies over all others.
+    top: Option<usize>,
+    /// What Hull draws was last drawn without the names of the pictures that glide.
+    bare: bool,
+    /// Pictures moved, or are other ones, since the pointer was last asked what it is on.
+    unsettled: bool,
+    /// Windows dropped on another desktop that Windows has not put there yet: they are not shown again meanwhile.
+    sent: Vec<HWND>,
     drag: Option<Drag>,
     /// Where the button went down, on what, in which view.
     press: Option<(i32, i32, Option<Hit>, usize)>,
@@ -213,6 +230,11 @@ impl Overview {
             shift: Tween::new(1.0),
             leaving: false,
             launch: None,
+            glide: false,
+            top: None,
+            bare: false,
+            unsettled: false,
+            sent: Vec::new(),
             drag: None,
             press: None,
             dirty: false,
@@ -244,16 +266,35 @@ impl Overview {
             w.was = r;
         }
         self.shift.set(0.0);
-        self.shift.to(1.0, SHIFTS, Curve::InOut);
+        self.glide = true;
     }
 
     fn view_of(&self, hwnd: HWND) -> Option<usize> {
         self.views.iter().take(self.screens).position(|v| v.hwnd == hwnd || v.stage == hwnd)
     }
 
-    fn moving(&self) -> bool {
-        self.launch.is_some() || !self.t.done() || !self.shift.done() || self.drag.as_ref().is_some_and(|d| !d.size.done())
+    /// The pictures fly out or back, or glide to new places.
+    fn flies(&self) -> bool {
+        self.launch.is_some() || self.glide || !self.t.done() || !self.shift.done()
     }
+
+    fn moving(&self) -> bool {
+        self.flies() || self.drag.as_ref().is_some_and(|d| !d.size.done())
+    }
+}
+
+/// The order the large pictures lie in, the last one on top: as they are, then the window gone to, then the one in the
+/// hand. The one gone to is not moved within `order` itself: the small pictures follow that, and would all be made again,
+/// and every large one with them (`sys::thumbs::Stack`). Pure.
+fn stacked(order: &[usize], top: Option<usize>, held: Option<usize>) -> Vec<usize> {
+    let top = top.filter(|t| Some(*t) != held && order.contains(t));
+    order.iter().copied().filter(|i| Some(*i) != top && Some(*i) != held).chain(top).chain(held).collect()
+}
+
+/// Whether a glide that is under way goes on as it is: every picture there is now was on its way to the place it has now.
+/// `under_way`: where each one was going, by its window. Pure.
+fn goes_on(under_way: &std::collections::HashMap<isize, R>, now: &[(isize, R)]) -> bool {
+    !under_way.is_empty() && now.iter().all(|(h, place)| under_way.get(h) == Some(place))
 }
 
 fn mix(a: R, b: R, k: f32) -> R {
@@ -456,9 +497,15 @@ fn free_of(s: RECT, scale: f32) -> RECT {
 /// Puts what was found into the view. `glide`: the pictures that stay go from where they are to their new places.
 fn take(o: &mut Overview, f: Found, glide: bool) {
     let seen: std::collections::HashMap<isize, R> = if glide { (0..o.wins.len()).filter(|i| !o.wins[*i].gone).map(|i| (o.wins[i].task.hwnd.0 as isize, o.lies(i))).collect() } else { Default::default() };
+    // A glide under way: where each picture came from and where it was going.
+    let under_way: std::collections::HashMap<isize, (R, R)> =
+        if glide && (o.glide || !o.shift.done()) { o.wins.iter().filter(|w| w.live && !w.gone).map(|w| (w.task.hwnd.0 as isize, (w.was, w.place))).collect() } else { Default::default() };
     let chosen = o.sel.and_then(|i| o.wins.get(i)).map(|w| w.task.hwnd);
     let front = f.tasks.first().map(|t| t.0.hwnd);
-    o.drag = None;
+    // A picture in the hand stays there while its window is there: the view looks again by itself, a moment after a window
+    // was closed, and that is no reason to drop it.
+    let held = o.drag.take().and_then(|d| o.wins.get(d.win).map(|w| (w.task.hwnd, d)));
+    let sent = o.sent.clone();
     let views: Vec<(RECT, f32)> = o.views.iter().take(o.screens).map(|v| (v.screen, v.scale)).collect();
     let on = |screen: RECT, frame: RECT| {
         let view = views.iter().position(|v| v.0 == screen).unwrap_or(0);
@@ -475,7 +522,8 @@ fn take(o: &mut Overview, f: Found, glide: bool) {
             let from = R::new(frame.left as f32 / k, frame.top as f32 / k, (frame.right - frame.left) as f32 / k, (frame.bottom - frame.top) as f32 / k);
             let live = !task.minimized && from.w >= 1.0 && from.h >= 1.0;
             let fits = meant(&task.title, task.exe.as_deref(), &typed);
-            Win { task, view, frame, from, place: R::default(), was: R::default(), live, fits, gone: false }
+            let gone = sent.contains(&task.hwnd);
+            Win { task, view, frame, from, place: R::default(), was: R::default(), live, fits, gone }
         })
         .collect();
     o.away = f
@@ -492,18 +540,37 @@ fn take(o: &mut Overview, f: Found, glide: bool) {
     for w in o.wins.iter_mut() {
         w.was = seen.get(&(w.task.hwnd.0 as isize)).copied().unwrap_or(w.place);
     }
-    if glide && o.wins.iter().any(|w| w.live && w.was != w.place) {
+    let going: std::collections::HashMap<isize, R> = under_way.iter().map(|(h, p)| (*h, p.1)).collect();
+    let now: Vec<(isize, R)> = o.wins.iter().filter(|w| w.live && !w.gone).map(|w| (w.task.hwnd.0 as isize, w.place)).collect();
+    if goes_on(&going, &now) {
+        // Looked again while they glide, and nothing is to go elsewhere: the glide is not begun anew half way.
+        for w in o.wins.iter_mut() {
+            if let Some(p) = under_way.get(&(w.task.hwnd.0 as isize)) {
+                w.was = p.0;
+            }
+        }
+    } else if glide && o.wins.iter().any(|w| w.live && !w.gone && w.was != w.place) {
+        // It begins with the next frame drawn (`step`).
         o.shift.set(0.0);
-        o.shift.to(1.0, SHIFTS, Curve::InOut);
+        o.glide = true;
     } else {
         o.shift.set(1.0);
+        o.glide = false;
     }
     // Front to back as they were found: the one in front is drawn last.
     o.order = (0..o.wins.len()).rev().collect();
+    o.top = None;
     let at = |h: Option<HWND>| h.and_then(|h| o.wins.iter().position(|w| w.task.hwnd == h));
     o.sel = at(chosen).or(at(front)).or((!o.wins.is_empty()).then_some(0));
+    let desks = o.desktops.0;
+    o.drag = held.and_then(|(h, d)| {
+        let win = o.wins.iter().position(|w| w.task.hwnd == h && w.live && !w.gone)?;
+        Some(Drag { win, over: d.over.filter(|h| !matches!(h, Hit::Desktop(n) if n >= &desks)), ..d })
+    });
     choose_what_fits(o);
+    // What the pointer is on is asked again once this is drawn and at rest (`step`): the pictures are other ones.
     o.hover = None;
+    o.unsettled = true;
     o.dirty = true;
 }
 
@@ -617,6 +684,7 @@ fn open_with(motion: bool) {
         }
         o.wins.clear();
         o.typed.clear();
+        o.sent.clear();
         (o.sel, o.keyed, o.press, o.before) = (None, !motion, None, before);
         take(o, found, false);
         (o.open, o.leaving, o.launch) = (true, false, None);
@@ -689,10 +757,7 @@ fn leave(to: Option<HWND>, motion: bool) {
         let o = &mut a.overview;
         (o.open, o.leaving, o.drag, o.press) = (false, true, None, None);
         // The one gone to lands on top.
-        if let Some(i) = to.and_then(|h| o.wins.iter().position(|w| w.task.hwnd == h)) {
-            o.order.retain(|x| *x != i);
-            o.order.push(i);
-        }
+        o.top = to.and_then(|h| o.wins.iter().position(|w| w.task.hwnd == h));
         o.launch = Some(0.0);
     });
     // It is in front under the view already when the view has gone.
@@ -715,10 +780,11 @@ fn hide() {
     with_app(|a| {
         let o = &mut a.overview;
         (o.open, o.leaving, o.drag, o.press) = (false, false, None, None);
-        o.launch = None;
+        (o.launch, o.glide, o.top, o.bare, o.unsettled, o.hover) = (None, false, None, false, false, None);
         o.wins.clear();
         o.away.clear();
         o.order.clear();
+        o.sent.clear();
         for v in o.views.iter_mut() {
             v.pics.clear();
             v.hits.clear();
@@ -735,10 +801,16 @@ fn hide() {
 
 /// Windows or desktops are not what they were: the view shows what there is now.
 fn again(glide: bool) {
+    again_without(glide, None);
+}
+
+/// The same, and `gone` is not among them whatever Windows still says of it.
+fn again_without(glide: bool, gone: Option<HWND>) {
     if !with_app(|a| a.overview.open).unwrap_or(false) {
         return;
     }
-    let found = find();
+    let mut found = find();
+    found.tasks.retain(|t| Some(t.0.hwnd) != gone);
     let main = with_app(|a| {
         take(&mut a.overview, found, glide);
         a.overview.hwnd
@@ -748,10 +820,20 @@ fn again(glide: bool) {
     }
 }
 
+/// A window has gone, the shell says: the others take their new places now, not when the view next looks (a third of a
+/// second after its cross was clicked).
+pub fn window_gone(h: HWND) {
+    if with_app(|a| a.overview.open && a.overview.wins.iter().any(|w| w.task.hwnd == h && !w.gone)).unwrap_or(false) {
+        again_without(true, Some(h));
+    }
+}
+
 /// Windows shows another desktop, or has one more or less.
 pub fn desks_changed() {
     let Some(main) = with_app(|a| a.overview.open.then_some(a.overview.hwnd)).flatten() else { return };
-    again(false);
+    // The pictures that stay glide: a window dropped on the plus makes a desktop first, and this comes a moment before the
+    // window is said to be there. Shown at once here, they would be at their new places with no glide left to make.
+    again(true);
     // It shows the desktop it is on now, and keeps the keyboard.
     if crate::util::window_pid(unsafe { GetForegroundWindow() }) != std::process::id() {
         tasks::activate(main);
@@ -763,25 +845,60 @@ pub fn desks_changed() {
 /// One frame: what Hull draws when that changed, else only how much of it shows, and every live picture where it is now.
 /// Returns whether the view has flown shut and is to go.
 fn step(a: &mut App) -> bool {
+    {
+        let o = &mut a.overview;
+        if !o.open && !o.leaving {
+            return false;
+        }
+        // What flies is seen at the screen's next refresh: its time is that one, so its steps are even.
+        if o.moving() && !flat() {
+            anim::to_refresh();
+        }
+        if let Some(to) = o.launch.take() {
+            o.t.fly(to);
+        }
+        // A glide begins here too, and a step on its way: the frame before this one showed the pictures at rest.
+        if std::mem::take(&mut o.glide) {
+            o.shift.to(1.0, SHIFTS, Curve::Flight);
+            o.shift.ahead(anim::period());
+        }
+        if o.flies() {
+            o.unsettled = true;
+        } else {
+            // Landed: the names that stepped aside are drawn again, and what the pointer is on is marked, in one drawing.
+            if o.bare {
+                o.dirty = true;
+            }
+            if std::mem::take(&mut o.unsettled) && o.open && o.drag.is_none() {
+                let h = under_pointer(o);
+                if o.hover != h {
+                    (o.hover, o.dirty) = (h, true);
+                }
+            }
+        }
+    }
     let icons = a.overview.dirty.then(|| a.taskbar.pics.clone());
     let o = &mut a.overview;
-    if !o.open && !o.leaving {
-        return false;
-    }
-    // What flies is seen at the screen's next refresh: its time is that one, so its steps are even.
-    if o.moving() && !flat() {
-        anim::to_refresh();
-    }
-    if let Some(to) = o.launch.take() {
-        o.t.fly(to);
-    }
     let t = o.t.value();
     // What Hull draws is where things will be: it comes and goes as a whole.
     let alpha = if flat() { 1.0 } else { around(t) };
+    // The live pictures first: placing them takes under a millisecond, drawing the names again most of a frame's time, and
+    // what moves is not to wait for what stands.
+    for vi in 0..o.screens {
+        // Pictures of Hull show none of the PC's own.
+        if flat() {
+            break;
+        }
+        let want = pictures(o, vi);
+        let v = &mut o.views[vi];
+        v.pics.sync(v.stage, &want);
+    }
     if let Some(icons) = icons {
         o.dirty = false;
+        o.bare = false;
         for vi in 0..o.screens {
             let scene = Scene::of(o, vi, &icons);
+            o.bare |= scene.cards.iter().any(|k| k.bare);
             let v = &mut o.views[vi];
             let (sw, sh) = ((v.screen.right - v.screen.left) as f32 / v.scale, (v.screen.bottom - v.screen.top) as f32 / v.scale);
             v.surf.draw(sw, sh, |c| scene.draw(c, sw, sh));
@@ -796,15 +913,6 @@ fn step(a: &mut App) -> bool {
         for v in o.views.iter_mut().take(o.screens) {
             v.surf.fade(alpha);
         }
-    }
-    for vi in 0..o.screens {
-        // Pictures of Hull show none of the PC's own.
-        if flat() {
-            break;
-        }
-        let want = pictures(o, vi);
-        let v = &mut o.views[vi];
-        v.pics.sync(v.stage, &want);
     }
     if o.moving() {
         anim::frame(o.hwnd);
@@ -843,7 +951,7 @@ fn pictures(o: &Overview, vi: usize) -> Vec<Shown> {
     }
     // The windows themselves, the one in the hand over all.
     let held = o.drag.as_ref().map(|d| d.win);
-    for &i in o.order.iter().filter(|i| Some(**i) != held).chain(held.iter()) {
+    for i in stacked(&o.order, o.top, held) {
         let w = &o.wins[i];
         if w.view == vi && w.live && !w.gone {
             let faint = FAINT + ((255 - FAINT) as f32 * (1.0 - t)) as u8;
@@ -866,6 +974,8 @@ struct Card {
     hot: bool,
     cross: Option<(R, bool)>,
     faint: bool,
+    /// Its picture is gliding to this place: nothing is drawn around it until it is there.
+    bare: bool,
 }
 
 /// What Hull draws on one screen.
@@ -885,6 +995,7 @@ impl Scene {
         let v = &o.views[vi];
         let over = o.drag.as_ref().and_then(|d| d.over);
         let held = o.drag.as_ref().map(|d| d.win);
+        let gliding = o.glide || !o.shift.done();
         let mut hits = Vec::new();
         let mut minis = Vec::new();
         for (d, m) in v.minis.iter().enumerate() {
@@ -914,6 +1025,7 @@ impl Scene {
                 hot,
                 cross,
                 faint: !w.fits,
+                bare: gliding && w.live && w.was != w.place,
             });
         }
         // The crosses first: each lies on its picture.
@@ -940,7 +1052,7 @@ impl Scene {
             c.text("No windows on this desktop", 0.0, sh / 2.0 - 12.0, sw, 24.0, &Text::new(16.0, ON_DARK).center());
         }
         let label = Text::new(12.5, WHITE.alpha(0.94)).w(500);
-        for k in &self.cards {
+        for k in self.cards.iter().filter(|k| !k.bare) {
             let at = k.at;
             let tone = if k.faint { 0.4 } else { 1.0 };
             let (isz, room) = (18.0, if k.live { at.w.max(190.0) - 34.0 } else { at.w - 54.0 });
@@ -991,6 +1103,22 @@ impl Scene {
 
 // -------------------------------------------------------------------------------------------------------------- what is done
 
+/// What the pointer is on, wherever it is now: asked when the pictures have landed, since it is not followed while they
+/// move. Nothing when something else is under it (a bar lies over the view), and in pictures of Hull.
+fn under_pointer(o: &Overview) -> Option<Hit> {
+    if flat() {
+        return None;
+    }
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p) }.ok()?;
+    let under = unsafe { WindowFromPoint(p) };
+    let vi = o.views.iter().take(o.screens).position(|v| v.hwnd == under)?;
+    let v = &o.views[vi];
+    let (x, y) = ((p.x - v.screen.left) as f32 / v.scale, (p.y - v.screen.top) as f32 / v.scale);
+    // Where things are now, not where they were last drawn.
+    Scene::of(o, vi, &Default::default()).hits.iter().find(|(r, _)| r.contains(x, y)).map(|(_, h)| *h)
+}
+
 fn hit_at(vi: usize, x: i32, y: i32) -> Option<Hit> {
     with_app(|a| {
         let v = a.overview.views.get(vi)?;
@@ -1024,8 +1152,10 @@ fn send(i: usize, to: Option<usize>) {
         let o = &mut a.overview;
         let w = o.wins.get_mut(i)?;
         w.gone = true;
+        let h = w.task.hwnd;
+        o.sent.push(h);
         o.dirty = true;
-        Some((w.task.hwnd.0 as isize, o.hwnd, o.desktops.0))
+        Some((h.0 as isize, o.hwnd, o.desktops.0))
     })
     .flatten() else {
         return;
@@ -1039,6 +1169,8 @@ fn send(i: usize, to: Option<usize>) {
             if let Err(e) = &done {
                 super::island::hint(icon::DESKTOP, e.clone());
             }
+            // There, or not moved after all: as Windows says from here on.
+            with_app(|a| a.overview.sent.retain(|h| h.0 as isize != target));
             again(true);
         });
     });
@@ -1137,6 +1269,12 @@ fn on_mouse_move(vi: usize, x: i32, y: i32) -> bool {
                 (o.hover, o.dirty) = (None, true);
                 return true;
             }
+        }
+        // While the pictures fly or glide nothing is marked: that would draw every name again, which takes most of a
+        // frame's time, in the middle of the motion. It is marked when they land (`step`).
+        if o.flies() {
+            o.unsettled = true;
+            return false;
         }
         if o.hover != h {
             (o.hover, o.dirty) = (h, true);
@@ -1328,6 +1466,40 @@ mod tests {
         // Three frames into the flight back (0.85, 0.69, 0.53 of the way) nothing of it is left.
         assert!(around(0.85) > 0.6 && around(0.69) < 0.3 && around(0.53) == 0.0);
         assert!((1..=100).all(|i| around(i as f32 / 100.0) >= around((i - 1) as f32 / 100.0)), "it never goes back");
+    }
+
+    #[test]
+    fn a_glide_has_no_large_step() {
+        // The most of the way one frame carries on a screen that shows 60 a second.
+        let most = |c: Curve, ms: f64| {
+            let n = (ms * 0.06).ceil() as usize;
+            (0..n).map(|i| c.ease((i + 1) as f64 / 0.06 / ms) - c.ease(i as f64 / 0.06 / ms)).fold(0.0, f64::max)
+        };
+        assert!(most(Curve::Flight, SHIFTS as f64) < 0.155, "{}", most(Curve::Flight, SHIFTS as f64));
+        // What it was: a third of the way in one frame.
+        assert!(most(Curve::InOut, 220.0) > 0.3);
+    }
+
+    #[test]
+    fn the_window_gone_to_lies_on_top_and_the_others_stay() {
+        // Front to back 0, 1, 2: drawn 2, 1, 0.
+        assert_eq!(stacked(&[2, 1, 0], None, None), [2, 1, 0]);
+        assert_eq!(stacked(&[2, 1, 0], Some(1), None), [2, 0, 1], "the one gone to is drawn last");
+        assert_eq!(stacked(&[2, 1, 0], Some(0), None), [2, 1, 0], "the one in front already: nothing changes");
+        assert_eq!(stacked(&[2, 1, 0], Some(1), Some(2)), [0, 1, 2], "the one in the hand over that");
+        assert_eq!(stacked(&[2, 1, 0], Some(2), Some(2)), [1, 0, 2], "once, when it is both");
+        assert_eq!(stacked(&[2, 1, 0], Some(7), None), [2, 1, 0], "one that is not there");
+    }
+
+    #[test]
+    fn a_glide_under_way_goes_on_when_nothing_goes_elsewhere() {
+        let at = |x: f32| R::new(x, 0.0, 100.0, 80.0);
+        let going: std::collections::HashMap<isize, R> = [(1, at(0.0)), (2, at(200.0)), (3, at(400.0))].into_iter().collect();
+        assert!(goes_on(&going, &[(1, at(0.0)), (2, at(200.0)), (3, at(400.0))]));
+        assert!(goes_on(&going, &[(1, at(0.0)), (3, at(400.0))]), "one fewer, the others where they were going");
+        assert!(!goes_on(&going, &[(1, at(0.0)), (2, at(210.0)), (3, at(400.0))]), "one goes elsewhere now");
+        assert!(!goes_on(&going, &[(1, at(0.0)), (4, at(200.0))]), "a new one");
+        assert!(!goes_on(&Default::default(), &[(1, at(0.0))]), "no glide under way");
     }
 
     /// No two over each other, each with room for its name, all in their room.
