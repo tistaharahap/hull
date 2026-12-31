@@ -618,6 +618,9 @@ fn same_tiles(old: &[Task], new: &[Task]) -> bool {
 pub fn refresh_tasks() {
     let mut list = sys::tasks::list();
     let mut ask: Vec<(isize, Option<String>)> = Vec::new();
+    // The windows on the other desktops are no part of the dock, but the app switcher lists them: what is known of them
+    // (when each was used last, its pictures, its app) is kept.
+    let away: Vec<isize> = sys::tasks::cloaked().into_iter().map(|h| h.0 as isize).collect();
     with_app(|a| {
         // Keep the order buttons already have; new windows go at the end (as Windows' taskbar does).
         let old: Vec<HWND> = a.taskbar.tasks.iter().map(|t| t.hwnd).collect();
@@ -640,16 +643,17 @@ pub fn refresh_tasks() {
         // One that came late (a window can set its icon after it opens).
         let pictured = pictures(a) != had;
         let alive: Vec<isize> = list.iter().map(|t| t.hwnd.0 as isize).collect();
-        a.taskbar.icons.retain(|k, _| alive.contains(k));
-        a.taskbar.pics.retain(|k, _| alive.contains(k));
-        a.taskbar.app_ids.retain(|k, _| alive.contains(k));
+        let known = |k: &isize| alive.contains(k) || away.contains(k);
+        a.taskbar.icons.retain(|k, _| known(k));
+        a.taskbar.pics.retain(|k, _| known(k));
+        a.taskbar.app_ids.retain(|k, _| known(k));
         let fg = sys::tasks::front().0 as isize;
         a.taskbar.wants.retain(|k| *k != fg && alive.contains(k));
         for v in &mut a.taskbar.views {
             // Pinned tiles (negative keys) stay.
             v.lift.retain(|k, _| *k < 0 || alive.contains(k));
         }
-        a.mru.retain(|h| alive.contains(&(h.0 as isize)));
+        a.mru.retain(|h| known(&(h.0 as isize)));
         FIRST_TASK.store(list.first().map(|t| t.hwnd.0 as isize).unwrap_or(0), std::sync::atomic::Ordering::SeqCst);
         // Drawn again only when something the dock shows changed (this runs every few seconds as a fallback). Titles are not on
         // it, and some programs change theirs all the time; menus and previews read them from the list.

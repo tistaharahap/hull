@@ -38,7 +38,7 @@ const CAPTURE: &str = "Capture";
 const HULL: &str = "Hull";
 const POWER: &str = "Power";
 
-pub const COMMANDS: [Command; 150] = [
+pub const COMMANDS: [Command; 151] = [
     cmd(OPEN, "search", "Search", icon::SEARCH, &["Win", "Win+S", "Win+R"]),
     cmd(OPEN, "commands", "Search commands", icon::SEARCH, &[]),
     cmd(OPEN, "control", "Control centre", icon::CONTROLS, &["Win+A"]),
@@ -119,6 +119,8 @@ pub const COMMANDS: [Command; 150] = [
     cmd(WIN, "close-window", "Close the window in front", icon::CLOSE, &[]),
     cmd(WIN, "force-quit", "Force quit the app in front", icon::WARN, &[]),
     cmd(WIN, "switch-windows", "Switch to the last window", icon::WINDOW, &[]),
+    // Held, its shortcut keeps the switcher open (`sys::keys`): one icon for each app, on whatever desktop.
+    cmd(WIN, "switch-apps", "App switcher", icon::GRID, &[]),
     cmd(WIN, "desktop-next", "Next desktop", icon::CHEVRON, &[]),
     cmd(WIN, "desktop-previous", "Previous desktop", icon::CHEVRON_LEFT, &[]),
     cmd(WIN, "desktop-last", "The desktop before this one", icon::CHEVRON_LEFT, &[]),
@@ -206,7 +208,7 @@ pub const KEY_SETS: [(&str, &str); 2] = [("windows", "Windows"), ("omarchy", "Om
 /// (tiling, groups, the scratchpad) has no line, and what Windows itself answers (Win+L, Win+Shift+S) is left to it. So are
 /// Win+Left, Right, Up and Down, which in Omarchy go to the window that way: they snap as Windows does, and going to a
 /// window by key has no key until it is given one.
-const OMARCHY: [(&str, &[&str]); 108] = [
+const OMARCHY: [(&str, &[&str]); 110] = [
     ("search", &["Win", "Win+Space", "Win+S", "Win+R"]),
     ("commands", &["Win+Alt+Space"]),
     ("control", &["Win+Ctrl+O"]),
@@ -275,6 +277,9 @@ const OMARCHY: [(&str, &[&str]); 108] = [
     ("snap-up", &["Win+Alt+Up"]),
     ("snap-down", &["Win+Alt+Down"]),
     ("close-window", &["Win+W", "Win+Q"]),
+    // Win+Tab is the app switcher here, as Cmd+Tab is on a Mac. Task View has the key beside it, a corner and a swipe.
+    ("switch-apps", &["Win+Tab"]),
+    ("overview", &["Win+Alt+Tab"]),
     ("desktop-last", &["Win+Ctrl+Tab"]),
     ("desktop-1", &["Win+1"]),
     ("desktop-2", &["Win+2"]),
@@ -337,6 +342,7 @@ pub fn words(id: &str) -> &'static str {
         "force-quit" => "kill end-task terminate not-responding",
         id if id.starts_with(TO_DESKTOP) => "send virtual-desktop workspace",
         "desktop-last" => "back former previous virtual-desktop workspace",
+        "switch-apps" => "cmd-tab command-tab alt-tab applications programs switch",
         "open-terminal" => "launch start console shell command-prompt powershell",
         "open-browser" => "launch start web internet",
         "open-activity" => "launch start task-manager processes btop",
@@ -551,6 +557,11 @@ pub fn run_on(id: &str, fg: HWND) -> bool {
         // Held by the fingers on the trackpad, it is the whole switcher (`ui::on_swipe`).
         "switch-windows" => {
             super::switcher::next(false, false);
+            super::switcher::commit();
+        }
+        // Run with nothing held (the search, a corner): to the app before this one. Its shortcut does not come here.
+        "switch-apps" => {
+            super::switcher::apps(false);
             super::switcher::commit();
         }
         "desktop-next" => sys::desktops::switch(1),
@@ -814,6 +825,11 @@ pub fn bindings(c: &Config) -> Vec<(u32, &'static str)> {
     out
 }
 
+/// The shortcuts that open the app switcher and hold it open (`sys::keys::set_apps`): the ones that are its own. Pure.
+pub fn held(c: &Config) -> Vec<u32> {
+    bindings(c).into_iter().filter(|b| b.1 == "switch-apps").map(|b| b.0).collect()
+}
+
 /// Gives a command its shortcuts (as chords). Taken from whichever other commands had them; returns those commands. What
 /// matches how a command comes is not written down. Pure.
 pub fn set_keys(c: &mut Config, id: &'static str, chords: Vec<u32>) -> Vec<&'static str> {
@@ -943,7 +959,10 @@ mod tests {
         c.key_set = "omarchy".into();
         let b = bindings(&c);
         assert!(b.contains(&(one, "desktop-1")), "the numbers are desktops");
-        assert!(b.contains(&(tab, "overview")), "Task View keeps its key");
+        assert!(b.contains(&(tab, "switch-apps")), "Win+Tab is the app switcher, as Cmd+Tab is");
+        assert!(b.contains(&(parse_chord("Win+Alt+Tab").unwrap(), "overview")), "Task View has the key beside it");
+        assert!(b.iter().all(|x| x.0 != parse_chord("Win+Shift+Tab").unwrap()), "with Shift the app switcher goes back");
+        assert!(held(&c).contains(&tab) && held(&Config::default()).is_empty(), "only the app switcher's shortcuts are held");
         assert!(b.iter().all(|k| !["desktop-next", "desktop-previous"].contains(&k.1)), "the desktop beside this one has no key: the numbers go to any");
         assert!(b.contains(&(parse_chord("Win+Ctrl+Tab").unwrap(), "desktop-last")));
         assert!(b.contains(&(parse_chord("Win+Ctrl+1").unwrap(), "app-1")), "what had them moved");

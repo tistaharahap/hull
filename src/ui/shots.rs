@@ -1,7 +1,7 @@
 //! `hull --shots <folder> [part]`: opens each of Hull's windows in turn and saves a picture of that window alone, then quits. For
 //! checking the design without capturing the rest of the screen. Layered windows are saved from the picture Hull drew;
 //! the desktop through PrintWindow. `part` takes one part of the tour only: "layout", "control", "edit", "centre", "extras", "search", "clipboard", "shelf", "picker", "settings",
-//! "themes", "dock-corners", "apps", "notes", "corners", "bars", "tips", "view", "keys", "rest" (no pictures: at rest for a while, to measure). `film <script>` films them instead (see `film`).
+//! "themes", "dock-corners", "apps", "notes", "corners", "bars", "tips", "view", "keys", "switch", "rest" (no pictures: at rest for a while, to measure). `film <script>` films them instead (see `film`).
 
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::*;
@@ -1361,6 +1361,24 @@ fn key_steps() -> Vec<Step> {
         step_(&[(Win::Look, "keys-quick-look-icon")], || quicklook::shot(r"C:\Windows\win.ini")),
         step_(&[], quicklook::close),
     ]
+    .into_iter()
+    .chain(switch_steps())
+    .collect()
+}
+
+/// The two switchers: the windows of this desktop (Alt+Tab), and the apps of every desktop (Win+Tab under the Omarchy
+/// keys).
+fn switch_steps() -> Vec<Step> {
+    use super::switcher;
+    vec![
+        step_(&[(Win::Switcher, "keys-alt-tab")], || switcher::next(false, false)),
+        step_(&[(Win::Switcher, "keys-app-switcher")], || {
+            switcher::cancel();
+            switcher::apps(false);
+        }),
+        step_(&[(Win::Switcher, "keys-app-switcher-next")], || switcher::apps(false)),
+        step_(&[], switcher::cancel),
+    ]
 }
 
 /// Every theme: its card and the rest of the page, the dock and bar, the control centre, the search.
@@ -1446,6 +1464,7 @@ pub fn step() {
                 ],
                 "notes" => notes_steps(),
                 "keys" => key_steps(),
+                "switch" => switch_steps(),
                 "view" => vec![step_(&[(Win::Overview, "task-view")], super::overview::open), step_(&[], super::overview::close)],
                 "use-clipboard" => vec![step_(&[], super::clipboard::try_out), step_(&[], || {})],
                 "use-settings" => vec![step_(&[], || {
