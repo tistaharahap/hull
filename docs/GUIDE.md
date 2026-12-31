@@ -620,6 +620,10 @@ Opened by a key, Task View is there at once and gone at once. Opened by the poin
 from where they are (a third of a second) and back, the one you picked on top. With Windows' "Animation effects" off
 nothing flies.
 
+When a window goes, closed by its cross or dropped on another desktop, the pictures that stay glide to their new places
+(a quarter of a second) as soon as it has gone. Their names step aside for the glide and are back when they land, and
+the picture under the pointer is marked again then.
+
 **Screen corners.** Settings > Shortcuts > Screen corners (or `[screen_corners]` in the file) says what each of the four
 corners does when the pointer is pushed into it: anything a swipe can do, or nothing. The top left corner comes with Task
 View, the others with nothing. A corner does it at once, with no wait, and then nothing more until the pointer has left
