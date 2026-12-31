@@ -700,7 +700,15 @@ fn leave(to: Option<HWND>, motion: bool) {
 }
 
 fn hide() {
-    let views = with_app(|a| {
+    // Off the screen first, and only then without its pictures. The other way round Windows shows the view once more with
+    // none of them: one frame of nothing but its black ground, where the desktop and its windows have just landed.
+    let views = with_app(|a| a.overview.views.iter().map(|v| (v.hwnd, v.stage)).collect::<Vec<_>>()).unwrap_or_default();
+    SHOWING.store(false, Ordering::Relaxed);
+    for (hwnd, stage) in views {
+        gdi::hide(hwnd);
+        gdi::hide(stage);
+    }
+    with_app(|a| {
         let o = &mut a.overview;
         (o.open, o.leaving, o.drag, o.press) = (false, false, None, None);
         o.launch = None;
@@ -718,14 +726,7 @@ fn hide() {
             let _ = KillTimer(Some(o.hwnd), TIMER_AGAIN);
         }
         super::idle::trim_soon();
-        o.views.iter().map(|v| (v.hwnd, v.stage)).collect::<Vec<_>>()
-    })
-    .unwrap_or_default();
-    SHOWING.store(false, Ordering::Relaxed);
-    for (hwnd, stage) in views {
-        gdi::hide(hwnd);
-        gdi::hide(stage);
-    }
+    });
 }
 
 /// Windows or desktops are not what they were: the view shows what there is now.
