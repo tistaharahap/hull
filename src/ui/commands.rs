@@ -203,8 +203,10 @@ pub const KEY_SETS: [(&str, &str); 2] = [("windows", "Windows"), ("omarchy", "Om
 
 /// Omarchy's keys (its manual's hotkeys, Super being Win), for the commands that differ from Windows' own: `[]` is a
 /// command with no key there. A command that is not listed keeps the keys of its row. What Omarchy has and Hull does not
-/// (tiling, groups, the scratchpad) has no line, and what Windows itself answers (Win+L, Win+Shift+S) is left to it.
-const OMARCHY: [(&str, &[&str]); 112] = [
+/// (tiling, groups, the scratchpad) has no line, and what Windows itself answers (Win+L, Win+Shift+S) is left to it. So are
+/// Win+Left, Right, Up and Down, which in Omarchy go to the window that way: they snap as Windows does, and going to a
+/// window by key has no key until it is given one.
+const OMARCHY: [(&str, &[&str]); 108] = [
     ("search", &["Win", "Win+Space", "Win+S", "Win+R"]),
     ("commands", &["Win+Alt+Space"]),
     ("control", &["Win+Ctrl+O"]),
@@ -235,10 +237,6 @@ const OMARCHY: [(&str, &[&str]); 112] = [
     ("emoji", &["Win+Ctrl+E"]),
     ("magnify", &["Win+Ctrl+Z"]),
     ("magnify-off", &["Win+Ctrl+Alt+Z"]),
-    ("focus-left", &["Win+Left"]),
-    ("focus-right", &["Win+Right"]),
-    ("focus-up", &["Win+Up"]),
-    ("focus-down", &["Win+Down"]),
     ("swap-left", &["Win+Shift+Left"]),
     ("swap-right", &["Win+Shift+Right"]),
     ("swap-up", &["Win+Shift+Up"]),
@@ -951,6 +949,10 @@ mod tests {
         assert!(b.contains(&(parse_chord("Win+Ctrl+1").unwrap(), "app-1")), "what had them moved");
         assert!(b.contains(&(parse_chord("Win+Z").unwrap(), "snap")), "what is not listed stays");
         assert!(b.contains(&(WINKEY, "search")), "a tap of Win is still the search");
+        for k in ["Win+Left", "Win+Right", "Win+Up", "Win+Down"] {
+            assert!(b.iter().all(|x| x.0 != parse_chord(k).unwrap()), "{k} is left to Windows");
+        }
+        assert!(b.contains(&(parse_chord("Win+Alt+Left").unwrap(), "snap-left")) && b.contains(&(parse_chord("Win+Shift+Left").unwrap(), "swap-left")));
         // The user's own sit on top, and what matches the set is not written down.
         assert_eq!(set_keys(&mut c, "calendar", vec![one]), ["desktop-1"]);
         assert!(bindings(&c).contains(&(one, "calendar")));
