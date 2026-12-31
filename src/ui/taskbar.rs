@@ -1732,7 +1732,12 @@ fn on_shell_hook(code: usize, lparam: LPARAM) {
                 });
             }
         }
-        HSHELL_WINDOWDESTROYED | HSHELL_REDRAW => refresh_tasks_soon(),
+        HSHELL_WINDOWDESTROYED => {
+            // Task View, when it is open, shows the others at once.
+            super::overview::window_gone(h);
+            refresh_tasks_soon();
+        }
+        HSHELL_REDRAW => refresh_tasks_soon(),
         HSHELL_APPCOMMAND => {
             // Only reaches us when no other shell took the key (Shell mode): the media and volume keys.
             let cmd = (util::hiword(lparam.0 as usize) & 0x0FFF) as u32;
