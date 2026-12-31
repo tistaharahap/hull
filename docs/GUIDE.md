@@ -168,7 +168,7 @@ banners = true
 osd = true
 
 [windows]
-gaps = false             # a gap around the windows Hull snaps, and between them
+gaps = false             # a gap around the windows Hull snaps or you join, and between them
 gap = 8                  # how wide, in pixels at 100%: 0 to 64
 quick_look = true        # Space on a file in File Explorer shows it; Space or Esc puts it away
 
@@ -490,10 +490,14 @@ With Omarchy's keys:
 | Win+Ctrl+Tab | The desktop you were on before |
 | Win+arrows | Left to Windows: they snap the window in front as Windows does |
 | Win+Shift+arrows | Swap places with the window that way |
+| Win+Ctrl+Alt+arrows | Mark that half of the window in front for the next app (see [Tiling](#tiling-with-you-at-the-wheel)) |
+| Win+T | Take a joined window out, or put it back |
+| Win+J, Win+Shift+J | Joined windows side by side or stacked, with equal shares |
+| Win+Ctrl+J | Arrange the windows on this screen, once |
 | Win+Ctrl+Shift+arrows | The window in front to the screen that way |
 | Win+- and Win+=, with Shift | The window in front narrower and wider, shorter and taller. With Alt a little, with Ctrl a lot |
 | Win+F, Win+Alt+F, Win+M | Full screen (the app's own, F11), maximize, minimize |
-| Win+Shift+Backspace | Gaps around snapped windows, on and off |
+| Win+Shift+Backspace | Gaps around snapped and joined windows, on and off |
 | Win+Shift+Space | The top bar hides itself, or stays shown |
 | Win+Enter | The terminal |
 | Win+Shift+Enter, Win+Shift+B | The browser |
@@ -516,8 +520,9 @@ What Windows' keys did there moves: apps on the dock are Win+Ctrl+1 to 9, Hull's
 Win+Alt+arrows, and snap layouts stay on Win+Z. Win+arrows are not taken: in Omarchy they go to the window that way,
 here Windows keeps them. Win+Tab, which in Omarchy is the next desktop, is the app switcher, and Task View is beside it
 on Win+Alt+Tab (and in the top left corner of the screen, and on a swipe up). The next and the previous desktop have no
-key until you give them one (Win+1 to 0 go to a desktop, and Task View shows them all). Omarchy's keys for tiling,
-groups, the scratchpad and its menus have nothing in Hull and do nothing.
+key until you give them one (Win+1 to 0 go to a desktop, and Task View shows them all). Omarchy's keys for
+groups, the scratchpad and its menus have nothing in Hull and do nothing. Of its keys for tiling, Hull has those that make
+sense where only the windows you join are tiled (see below).
 
 ### The app switcher
 
@@ -554,12 +559,42 @@ but for going to a window, which has none under either.
 - **Go to the window on the left, right, above, below**: the nearest window that way on this desktop, by where the
   windows are, on any screen.
 - **Trade places with the window on the left, ...**: the two trade places and sizes. Two windows Hull snapped stay snapped.
-- **Make the window wider, narrower, taller, shorter**: only the window in front changes; one beside it stays. It grows
-  from the side that has room. "A little" and "a lot" are the same commands with a smaller and a larger step.
+- **Make the window wider, narrower, taller, shorter**: only the window in front changes; one beside it stays, unless
+  the two are joined. It grows from the side that has room. "A little" and "a lot" are the same commands with a smaller
+  and a larger step.
 - **Move the window to the screen on the left, ...**: as far along that screen as it was along this one.
 - **Gaps around snapped windows** (Settings > Search and tools > Windows, or `gaps` and `gap` under `[windows]`): a
   window Hull snaps keeps that far from the screen's edges and from the window beside it. The width is a number of
   pixels at 100%; Settings offers 4 to 32 and the file takes any up to 64.
+
+### Tiling, with you at the wheel
+
+Windows float, and a new one opens where it likes. Nothing is arranged until you join two windows; then those share one
+place, and only they move together. The keys are Omarchy's set; with Windows' keys the commands have none until you give
+them one.
+
+| | |
+|---|---|
+| Win+Ctrl+Alt+arrows | Mark that half of the window in front. The next app that opens goes there, joined to it. The same key again takes the mark away |
+| Shift, and drag a window over another | The half under the pointer lights up; let go and the two are joined |
+| Drag the border between two | Both change, and the shares are shown ("68 \| 32"). It ends where an app cannot be smaller |
+| Win+- and Win+=, with Shift | The same by key: the one beside it gives or takes the room |
+| Win+Shift+arrows | Trade places with the joined window that way |
+| Win+T | Take the window out: it floats, and the rest close up. Again puts it back, in its place and at its size |
+| Win+J | Side by side, or one above the other |
+| Win+Shift+J | Equal shares |
+| Win+Ctrl+J | Arrange every window on this screen, once. What opens after that floats |
+| Ctrl, and drag a joined window by its title bar | All that are joined move |
+| Drag a joined window by its title bar | It comes out, and the rest close up |
+
+A joined window that closes leaves its room to the one beside it. A minimized one does too, and has its place back when it
+returns. A maximized one covers the others, which stay. One that goes to another desktop, or that Windows snaps
+elsewhere, is joined no more or is out. Gaps, when they are on, are between joined windows and at the screen's edges, the
+same as for snapped ones.
+
+A window that has one size only, and one of an app that runs as administrator, cannot be joined. Where two apps do not fit
+beside each other, Hull says so and leaves them as they were. Joined windows are not remembered when Hull or the PC
+restarts: they stay where they are and float.
 
 ### Keys that open an app or a site
 
@@ -740,6 +775,7 @@ saved clipboard entries come back. `--shots <folder> use-settings` tries the Set
 | `hull selftest picker` | With the real mouse: the pointer is the dropper, the glass is really seen over everything and zooms, colours picked to the pixel with either button, several kept with Shift, the preferred value and the others copied, Esc stops it (copying is tried only when the clipboard holds plain text, which is put back) |
 | `hull selftest swipes` | Swipes of three and four fingers, from the moment Hull has understood them: the switcher held open and picked from, Task View, the desktop and back, the desktops; Windows' own actions for them are set aside in Explorer and put back |
 | `hull selftest desktops` | A window of another program is taken to the next desktop and back, and to none that is not there; a desktop is gone to and the keyboard with it; as the app switcher does, a window put on another desktop is listed there and gone to, and has the keyboard, also when it was minimized; a desktop is made and removed. Changes the desktop shown several times, and takes nothing over; needs two desktops |
+| `hull selftest tiling` | Joined windows, on a desktop that is never shown, so nothing on the screen moves: a marked half and the next app, a drop with Shift, an edge pulled (also by Windows' own sizing keys), trading places, turned, evened out, out and back, minimized, maximized, moved with Ctrl, closed, with and without the gap, arranged once, an app that cannot be that small. The mouse, the shell hook and other desktops are not part of it. About 10 s |
 | `hull selftest frames` | One frame of the dock, the control centre, search, Settings and a window preview is drawn and handed over within 8.3 ms, the time between two refreshes at 120 Hz (on mains power; battery saver takes the processor down to a part of its speed). Takes nothing over, about 20 s |
 | `hull selftest follow` | What follows the theme, each part for a moment and back: a window of another program takes the theme's title bar when asked and when it opens while that is on, and loses it again; Windows keeps an accent and goes by it, and its colours are afterwards what they were; Windows Terminal's settings take Hull's scheme and are afterwards the same to the letter; asked for as the settings ask, the command is started with the colours, `colours.toml` is written, and switched off nothing is left. `--browser` tries Brave and Chrome too (once they are allowed), `--hold <ms>` keeps each a while to look at. Not while something follows the theme already |
 | `hull selftest commands` | The search palette's commands do what they say, run by name with Enter (not those that would cut the PC off; sleep and shut down up to where Windows would be told) |
