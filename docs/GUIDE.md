@@ -19,6 +19,7 @@ layered window, so corners are rounded, shadows are soft and clicks pass through
 | Notifications | Each app's own logo, and Windows' own symbols (Wi-Fi, Bluetooth, USB...) on a tinted tile; newest first; scrolls with the wheel; a cross on each card and Clear all (gone at once, and from Windows' list where Windows allows it) |
 | Hull Settings | An app window of its own, in the dock and Alt+Tab, that can be resized. Six pages (Layout, Look, Control centre, Notifications, Shortcuts, System), a search over every setting, a picture of the screen to arrange the dock and the top bar in, a colour picker, a mark on what was changed, and Undo. See Settings below |
 | Alt+Tab | A grid of cards with each program's icon. Alt+` does the same with only the windows of the app in front |
+| App switcher | One large icon for each app that has a window, on every desktop, as Cmd+Tab is on a Mac: hold its key, Tab moves on, letting go picks, and Hull goes to the app's desktop. Win+Tab with Omarchy's keys. See The app switcher below |
 
 The desktop is Windows' own: Hull covers nothing of it. (In Shell mode, where Explorer does not run, Hull shows only the
 wallpaper.)
@@ -423,7 +424,8 @@ With Omarchy's keys:
 | Win+W, Win+Q | Close the window in front |
 | Win+1 to 0 | Go to that desktop (it is made if it is not there) |
 | Win+Shift+1 to 0 | Take the window in front there |
-| Win+Tab | Task View: every window of this desktop, and the desktops |
+| Win+Tab | The app switcher: an icon for each app on every desktop. Hold Win, Tab moves on, let go to go there |
+| Win+Alt+Tab | Task View: every window of this desktop, and the desktops |
 | Win+Ctrl+Tab | The desktop you were on before |
 | Win+arrows | Left to Windows: they snap the window in front as Windows does |
 | Win+Shift+arrows | Swap places with the window that way |
@@ -451,9 +453,37 @@ With Omarchy's keys:
 
 What Windows' keys did there moves: apps on the dock are Win+Ctrl+1 to 9, Hull's own snapping to a half is
 Win+Alt+arrows, and snap layouts stay on Win+Z. Win+arrows are not taken: in Omarchy they go to the window that way,
-here Windows keeps them. Task View keeps Win+Tab, which in Omarchy is the next desktop: the next and the previous
-desktop have no key until you give them one (Win+1 to 0 go to a desktop, and Task View shows them all). Omarchy's keys
-for tiling, groups, the scratchpad and its menus have nothing in Hull and do nothing.
+here Windows keeps them. Win+Tab, which in Omarchy is the next desktop, is the app switcher, and Task View is beside it
+on Win+Alt+Tab (and in the top left corner of the screen, and on a swipe up). The next and the previous desktop have no
+key until you give them one (Win+1 to 0 go to a desktop, and Task View shows them all). Omarchy's keys for tiling,
+groups, the scratchpad and its menus have nothing in Hull and do nothing.
+
+### The app switcher
+
+What Cmd+Tab is on a Mac: one large icon for each app that has a window, whatever desktop its windows are on, the app
+used last first, and under the icons the name of the chosen app. With Omarchy's keys it is on Win+Tab; with Windows'
+keys it has no key until you give it one in Settings > Shortcuts ("App switcher"). Alt+Tab stays what it is, the windows
+of this desktop.
+
+| While its key is held | |
+|---|---|
+| Tab (the key it was opened with) | The next app. A tap of Win+Tab alone goes to the app before this one |
+| Shift+Tab, or the key above Tab | The app before |
+| Arrows | Left and right through the apps |
+| Let go of Win, or Enter | Go to the chosen app |
+| 1 to 9 | Go to that app at once |
+| Q, or Delete | Close every window of the chosen app |
+| The pointer, a click | Moved over an icon it chooses that app; a click goes there |
+| Esc | Close it and stay where you are |
+
+Going to an app brings its window on this desktop to the front, the one used last if it has several. An app with no
+window here is on another desktop: its name then says which ("Brave  Desktop 1"), and Hull goes to that desktop at
+once, without the slide, with the app's window used last in front. A minimized window comes back up. An app is what has
+a tile of its own on the dock, so a site a browser installed as an app counts as one. A program with no window, one
+that lives only in the tray, is not listed: Windows knows no app without a window.
+
+The shortcut holds the switcher open as long as its Win, Alt or Ctrl is down, whichever keys you give it. Run from the
+search or a corner, with nothing held, the command goes straight to the app before this one.
 
 ### Windows by key
 
@@ -504,7 +534,8 @@ one, Windows keeps its gestures.
 
 ## Task View and the screen's corners
 
-Task View (Win+Tab, a swipe up, or the pointer pushed into the top left corner of a screen) shows every window of this
+Task View (Win+Tab, or Win+Alt+Tab with Omarchy's keys, a swipe up, or the pointer pushed into the top left corner of a
+screen) shows every window of this
 desktop as a live picture, near where the window is on the screen: one on the left stays on the left. All of a screen's
 pictures are as much of their windows as each other, so a large window stays the larger one, and each has its name under
 it. Windows that lie in one place (each filling the screen) go in even rows instead. Each screen shows its own windows;
@@ -519,7 +550,7 @@ are.
 | Drag a picture onto a desktop at the top | The window goes there, and you stay. Onto the plus: to a new desktop |
 | Click a desktop | Go there |
 | The plus | A new desktop |
-| Esc, Win+Tab, a click beside the windows | Close Task View |
+| Esc, its key again, a click beside the windows | Close Task View |
 
 The desktops along the top are small live pictures of each, with the windows on them. A window of an app that runs as
 administrator is moved by going there with it, as Windows lets Hull move none of those from afar.
@@ -643,7 +674,7 @@ saved clipboard entries come back. `--shots <folder> use-settings` tries the Set
 | `hull selftest shelf` | With the real mouse: files, and things that are no files yet, dragged from another program onto the shelf, also with the dock hidden, and all of them out again; nothing comes out when it is off |
 | `hull selftest picker` | With the real mouse: the pointer is the dropper, the glass is really seen over everything and zooms, colours picked to the pixel with either button, several kept with Shift, the preferred value and the others copied, Esc stops it (copying is tried only when the clipboard holds plain text, which is put back) |
 | `hull selftest swipes` | Swipes of three and four fingers, from the moment Hull has understood them: the switcher held open and picked from, Task View, the desktop and back, the desktops; Windows' own actions for them are set aside in Explorer and put back |
-| `hull selftest desktops` | A window of another program is taken to the next desktop and back, and to none that is not there. Takes nothing over; needs two desktops |
+| `hull selftest desktops` | A window of another program is taken to the next desktop and back, and to none that is not there; a desktop is gone to and the keyboard with it; as the app switcher does, a window put on another desktop is listed there and gone to, and has the keyboard, also when it was minimized; a desktop is made and removed. Changes the desktop shown several times, and takes nothing over; needs two desktops |
 | `hull selftest frames` | One frame of the dock, the control centre, search, Settings and a window preview is drawn and handed over within 8.3 ms, the time between two refreshes at 120 Hz (on mains power; battery saver takes the processor down to a part of its speed). Takes nothing over, about 20 s |
 | `hull selftest commands` | The search palette's commands do what they say, run by name with Enter (not those that would cut the PC off; sleep and shut down up to where Windows would be told) |
 | `hull selftest panels` | With 14 sample notifications: Win+N opens the panel, the wheel scrolls it, Clear all empties it (Windows' real list is not touched); Win+A and Esc open and close the control centre; Settings opens, is listed as an app, and closes |
