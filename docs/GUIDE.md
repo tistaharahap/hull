@@ -425,8 +425,8 @@ With Omarchy's keys:
 | Win+Shift+1 to 0 | Take the window in front there |
 | Win+Tab | Task View: every window of this desktop, and the desktops |
 | Win+Ctrl+Tab | The desktop you were on before |
-| Win+arrows | Go to the window that way |
-| Win+Shift+arrows | Swap places with it |
+| Win+arrows | Left to Windows: they snap the window in front as Windows does |
+| Win+Shift+arrows | Swap places with the window that way |
 | Win+Ctrl+Shift+arrows | The window in front to the screen that way |
 | Win+- and Win+=, with Shift | The window in front narrower and wider, shorter and taller. With Alt a little, with Ctrl a lot |
 | Win+F, Win+Alt+F, Win+M | Full screen (the app's own, F11), maximize, minimize |
@@ -449,14 +449,16 @@ With Omarchy's keys:
 | Win+Ctrl+T, Win+Ctrl+I | The next theme, keep awake |
 | Win+Shift+C | Calendar |
 
-What Windows' keys did there moves: apps on the dock are Win+Ctrl+1 to 9, snapping to a half is Win+Alt+arrows, and
-snap layouts stay on Win+Z. Task View keeps Win+Tab, which in Omarchy is the next desktop: the next and the previous
+What Windows' keys did there moves: apps on the dock are Win+Ctrl+1 to 9, Hull's own snapping to a half is
+Win+Alt+arrows, and snap layouts stay on Win+Z. Win+arrows are not taken: in Omarchy they go to the window that way,
+here Windows keeps them. Task View keeps Win+Tab, which in Omarchy is the next desktop: the next and the previous
 desktop have no key until you give them one (Win+1 to 0 go to a desktop, and Task View shows them all). Omarchy's keys
 for tiling, groups, the scratchpad and its menus have nothing in Hull and do nothing.
 
 ### Windows by key
 
-Under Windows' keys these commands have no key until you give them one; under Omarchy's they have the ones above.
+Under Windows' keys these commands have no key until you give them one; under Omarchy's they have the ones above,
+but for going to a window, which has none under either.
 
 - **Go to the window on the left, right, above, below**: the nearest window that way on this desktop, by where the
   windows are, on any screen.
