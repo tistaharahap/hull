@@ -1834,7 +1834,8 @@ fn desktops() {
     {
         let to = if at + 1 < n { at + 1 } else { at - 1 };
         // On the desktop that is shown a window is not cloaked: one left behind would be.
-        let with = |d: usize| sys::desktops::read().1 == d && unsafe { IsWindowVisible(h).as_bool() } && !sys::tasks::is_cloaked(h);
+        let with_ = |d: usize, h: HWND| sys::desktops::read().1 == d && unsafe { IsWindowVisible(h).as_bool() } && !sys::tasks::is_cloaked(h);
+        let with = |d: usize| with_(d, h);
         let there = sys::desktops::carry(h, to);
         let went = wait_until(1500, || with(to));
         let back = sys::desktops::carry(h, at);
@@ -1866,6 +1867,35 @@ fn desktops() {
             ready && went && let_go && came && again,
             format!("the window had the keyboard {ready}; there {went} in {took} ms, the keyboard left it {let_go}; back {came}, the keyboard is with a window that is shown {again}"),
         );
+        // The app switcher's way to an app on another desktop. The test window is put there while this desktop stays
+        // shown, is listed among the windows elsewhere, and is gone to: its desktop shows, and it has the keyboard. Once
+        // as it is, once minimized.
+        for minimized in [false, true] {
+            sys::tasks::activate(h);
+            let ready = wait_until(1500, || unsafe { GetForegroundWindow() } == h);
+            if minimized {
+                sys::tasks::minimize(h);
+                wait_until(1500, || unsafe { IsIconic(h).as_bool() });
+            }
+            let put = sys::desktops::send(h, to, false);
+            let stayed = wait_until(1500, || sys::desktops::read().1 == at && sys::tasks::is_cloaked(h));
+            let listed = util::with_mta(sys::tasks::elsewhere).iter().any(|(t, d)| t.hwnd == h && *d == to && t.minimized == minimized);
+            let begun = std::time::Instant::now();
+            sys::desktops::follow_now(h);
+            let took = begun.elapsed().as_millis();
+            let there = wait_until(1500, || sys::desktops::read().1 == to && unsafe { GetForegroundWindow() } == h && !sys::tasks::is_cloaked(h) && !unsafe { IsIconic(h).as_bool() });
+            let with = unsafe { GetForegroundWindow() };
+            let back = sys::desktops::carry(h, at);
+            let came = wait_until(1500, || with_(at, h));
+            check(
+                if minimized { "a minimized window on another desktop is gone to, and comes back up" } else { "a window on another desktop is gone to, and has the keyboard" },
+                ready && put == Ok(true) && stayed && listed && there && came,
+                format!(
+                    "put there {put:?}, this desktop stayed {stayed}, listed elsewhere {listed}; there with the keyboard {there} in {took} ms (the keyboard is with {}); back {back:?} {came}",
+                    if with == h { "the test window".to_string() } else { exe_of(with) }
+                ),
+            );
+        }
         // One that is not there is made, after the last one. Explorer itself can take it away again; the keys cannot.
         if sys::desktops::asked().is_ok() && n < sys::desktops::MOST {
             let made = sys::desktops::go_now(n, true) && sys::desktops::read() == (n + 1, n);
