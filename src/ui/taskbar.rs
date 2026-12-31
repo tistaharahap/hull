@@ -1718,6 +1718,7 @@ fn on_shell_hook(code: usize, lparam: LPARAM) {
         // A window is being minimized or restored.
         HSHELL_GETMINRECT if super::config::get().dock_hide_minimized => refresh_tasks_soon(),
         HSHELL_WINDOWCREATED => {
+            super::tiling::opened(h);
             refresh_tasks_soon();
             super::opening::look(None);
         }
@@ -1733,6 +1734,7 @@ fn on_shell_hook(code: usize, lparam: LPARAM) {
             }
         }
         HSHELL_WINDOWDESTROYED => {
+            super::tiling::look_soon();
             // Task View, when it is open, shows the others at once.
             super::overview::window_gone(h);
             refresh_tasks_soon();

@@ -23,6 +23,8 @@
 //! - `banner`: Hull runs with banners on; a test notification is posted through Windows, Hull's banner must show it; the
 //!   notification is removed again.
 //! - `desktops`: a window of another program is taken to the next desktop and back. Takes nothing over; needs two desktops.
+//! - `tiling`: windows of other programs are joined, sized, taken out, minimized and closed, on a desktop that is never
+//!   shown. Nothing on the screen moves, and the real mouse and keyboard are not used.
 //! - `notes`: a click on a notification brings its app to the front, from each place one shows and whether the app runs, is
 //!   minimized or has to start.
 //!
@@ -142,6 +144,8 @@ pub fn run(part: &str, args: &[String]) {
         "tray-silent" => tray_silent(),
         "keys" => keys(args.iter().any(|a| a == "--edge")),
         "dummy" => dummy(),
+        "dummy-wide" => dummy_of("wide"),
+        "dummy-fixed" => dummy_of("fixed"),
         "launch" => launch(args.iter().any(|a| a == "--with-ui")),
         "exit-explorer" => exit_explorer(),
         "store" => store(),
@@ -174,6 +178,8 @@ pub fn run(part: &str, args: &[String]) {
         "picker" => picker(),
         "swipes" => swipes(),
         "desktops" => desktops(),
+        "tiling" => tiling(),
+        "tiling-there" => tiling_there(),
         "show-desktop" => {
             unsafe {
                 let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -181,7 +187,7 @@ pub fn run(part: &str, args: &[String]) {
             show_desktop_check(HWND::default());
             finish();
         }
-        _ => println!("hull selftest tray | keys [--edge] | launch | banner | notes | panels | glass | swipes | desktops | dock | shelf | picker | speed | frames | commands | follow [--browser]"),
+        _ => println!("hull selftest tray | keys [--edge] | launch | banner | notes | panels | glass | swipes | desktops | tiling | dock | shelf | picker | speed | frames | commands | follow [--browser]"),
     }
 }
 
@@ -1918,6 +1924,306 @@ fn desktops() {
         println!("one desktop: taking a window to another is not tried");
     }
     let _ = dummy.kill();
+    finish();
+}
+
+/// A window of another program with a size of its own: `wide` cannot be narrower than half of most screens, `fixed` cannot
+/// be sized at all.
+fn dummy_of(kind: &str) {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+    unsafe extern "system" fn wide(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        if m == WM_GETMINMAXINFO {
+            unsafe {
+                (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: 700, y: 300 };
+            }
+            return LRESULT(0);
+        }
+        unsafe { DefWindowProcW(h, m, w, l) }
+    }
+    if kind == "wide" {
+        make_window(w!("HullTestWindow"), w!("Hull test window"), Some(wide), WS_OVERLAPPEDWINDOW | WS_VISIBLE, Default::default(), (300, 200, 900, 640));
+    } else {
+        make_window(w!("HullTestWindow"), w!("Hull test window"), Some(plain_proc), WS_CAPTION | WS_SYSMENU | WS_VISIBLE, Default::default(), (300, 200, 500, 400));
+    }
+    println!("ready");
+    let _ = std::io::stdout().flush();
+    pump_for(120_000);
+}
+
+/// Joined windows, on a desktop of Windows' own kind that is never shown: nothing on the screen moves, and none of the
+/// user's windows are there.
+fn tiling() {
+    use windows::Win32::System::Threading::*;
+    windows::core::link!("user32.dll" "system" fn CreateDesktopW(name: PCWSTR, device: PCWSTR, mode: *const u8, flags: u32, access: u32, security: *const u8) -> *mut u8);
+    let exe = std::env::current_exe().expect("own path");
+    let mut line = util::wide(&format!("\"{}\" selftest tiling-there", exe.display()));
+    let mut place = util::wide("winsta0\\hull-tiling");
+    let code = unsafe {
+        let desk = CreateDesktopW(w!("hull-tiling"), PCWSTR::null(), std::ptr::null(), 0, 0x1000_0000, std::ptr::null());
+        if desk.is_null() {
+            println!("Windows made no desktop to try it on");
+            std::process::exit(1);
+        }
+        let si = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, lpDesktop: windows::core::PWSTR(place.as_mut_ptr()), ..Default::default() };
+        let mut pi = PROCESS_INFORMATION::default();
+        if let Err(e) = CreateProcessW(None, Some(windows::core::PWSTR(line.as_mut_ptr())), None, None, true, PROCESS_CREATION_FLAGS(0), None, PCWSTR::null(), &si, &mut pi) {
+            println!("not started there: {e}");
+            std::process::exit(1);
+        }
+        let mut code = 1;
+        if WaitForSingleObject(pi.hProcess, 90_000).0 != 0 {
+            println!("it took too long: ended");
+            let _ = TerminateProcess(pi.hProcess, 1);
+        }
+        let _ = GetExitCodeProcess(pi.hProcess, &mut code);
+        code
+    };
+    std::process::exit(code as i32);
+}
+
+fn tiling_there() {
+    use crate::sys::snap::{self, Arrow};
+    use ui::tiling as t;
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+    }
+    let mut running: Vec<Child> = Vec::new();
+    let mut open = |role: &str, at: (i32, i32, i32, i32)| -> HWND {
+        let (child, out) = helper(role);
+        let pid = child.id();
+        running.push(child);
+        let mut h = HWND::default();
+        wait_until(10_000, || {
+            let mut after = None;
+            h = loop {
+                let Ok(x) = (unsafe { FindWindowExW(None, after, w!("HullTestWindow"), PCWSTR::null()) }) else { break HWND::default() };
+                if x.is_invalid() || util::window_pid(x) == pid {
+                    break x;
+                }
+                after = Some(x);
+            };
+            !h.is_invalid() && out.lock().unwrap().iter().any(|l| l == "ready")
+        });
+        snap::place(h, RECT { left: at.0, top: at.1, right: at.0 + at.2, bottom: at.1 + at.3 });
+        h
+    };
+    let work = ui::gdi::work_area();
+    let (cx, cy) = ((work.left + work.right) / 2, (work.top + work.bottom) / 2);
+    let settle = || pump_for(250);
+    let part = |h: HWND, of: RECT| (frame(h).right - frame(h).left) as f32 / (of.right - of.left) as f32;
+    // Nothing of one lies over another, and together they fill the place.
+    let whole = |v: &[HWND], of: RECT, gap: i32| {
+        let r: Vec<RECT> = v.iter().map(|h| frame(*h)).collect();
+        let apart = (0..r.len()).all(|i| (0..i).all(|j| r[i].left >= r[j].right || r[j].left >= r[i].right || r[i].top >= r[j].bottom || r[j].top >= r[i].bottom));
+        let area: i64 = r.iter().map(|r| (r.right - r.left + gap) as i64 * (r.bottom - r.top + gap) as i64).sum();
+        let all = (of.right - of.left - gap) as i64 * (of.bottom - of.top - gap) as i64;
+        apart && (area - all).abs() * 100 < all
+    };
+    let say = |v: &[HWND]| v.iter().map(|h| fmt(frame(*h))).collect::<Vec<_>>().join(" ");
+    let place = RECT { left: work.left + 200, top: work.top + 100, right: work.right - 200, bottom: work.bottom - 100 };
+    let at = (place.left, place.top, place.right - place.left, place.bottom - place.top);
+
+    let a = open("dummy", at);
+    let float = frame(a);
+    check("a window that opens floats", near(float, place), fmt(float));
+
+    // A marked half, and the next app.
+    let marked = t::mark(a, Arrow::Right);
+    let b = open("dummy", (work.left + 50, work.top + 50, 600, 400));
+    t::opened(b);
+    settle();
+    check("the app that opens goes to the marked half", marked.is_ok() && whole(&[a, b], place, 0) && frame(b).left > frame(a).left, say(&[a, b]));
+    let c = open("dummy", (work.left + 50, work.top + 50, 600, 400));
+    let was = say(&[a, b, c]);
+    t::opened(c);
+    settle();
+    check("the one after it floats, and nothing moves", say(&[a, b, c]) == was && t::mates(c).0.is_empty(), was);
+    let _ = t::mark(a, Arrow::Left);
+    let _ = t::mark(a, Arrow::Left);
+    t::opened(c);
+    settle();
+    check("the same key again marks nothing", t::mates(c).0.is_empty(), say(&[a, b, c]));
+
+    // Shift and drag onto the lower half of b.
+    let drag = |h: HWND, by: (i32, i32), to: (i32, i32), shift: bool, ctrl: bool| {
+        t::drag_start(h);
+        let r = frame(h);
+        snap::place(h, RECT { left: r.left + by.0, top: r.top + by.1, right: r.right + by.0, bottom: r.bottom + by.1 });
+        t::drag_to(to, shift, ctrl);
+        t::drag_end(to, shift, ctrl)
+    };
+    let over = frame(b);
+    let ours = drag(c, (30, 20), ((over.left + over.right) / 2, over.bottom - 20), true, false);
+    settle();
+    check("Shift and a drop join it to the half under the pointer", ours && whole(&[a, b, c], place, 0) && frame(c).top >= frame(b).bottom, say(&[a, b, c]));
+
+    // The edge between a and the two beside it.
+    let pull = |h: HWND, right: i32| {
+        t::drag_start(h);
+        let r = frame(h);
+        snap::place(h, RECT { right: r.right + right, ..r });
+        t::drag_to((0, 0), false, false);
+        t::drag_end((0, 0), false, false)
+    };
+    pull(a, 200);
+    settle();
+    check("an edge that is pulled moves both sides", whole(&[a, b, c], place, 0) && part(a, place) > 0.55 && near(RECT { top: 0, bottom: 0, ..frame(b) }, RECT { top: 0, bottom: 0, ..frame(c) }), say(&[a, b, c]));
+
+    // By key.
+    let (pa, pb) = (frame(a), frame(b));
+    let ok = t::swap(a, Arrow::Right);
+    settle();
+    let moved = near(frame(a), pb) && near(frame(b), pa);
+    check("joined windows trade places", ok == Ok(true) && moved, say(&[a, b, c]));
+    let _ = t::swap(a, Arrow::Left);
+    settle();
+    check("and back", near(frame(a), pa) && near(frame(b), pb), say(&[a, b, c]));
+    let ok = t::turn(b);
+    settle();
+    check("turned: one above the other becomes side by side", ok.is_ok() && whole(&[a, b, c], place, 0) && frame(b).top == frame(c).top, say(&[a, b, c]));
+    let ok = t::even_out(b);
+    settle();
+    check("evened out: a third each", ok.is_ok() && [a, b, c].iter().all(|h| (part(*h, place) - 0.333).abs() < 0.01), say(&[a, b, c]));
+    let ok = t::resize(a, 100, 0);
+    settle();
+    check("made wider by key, the one beside it gives", ok.is_ok() && whole(&[a, b, c], place, 0) && part(a, place) > 0.36, say(&[a, b, c]));
+
+    // Out, and back.
+    let before = say(&[a, b, c]);
+    let ok = t::take_out(b);
+    settle();
+    check("taken out it floats, and the rest close up", ok.is_ok() && whole(&[a, c], place, 0), say(&[a, b, c]));
+    let ok = t::take_out(b);
+    settle();
+    check("put back where it was, at the size it had", ok.is_ok() && say(&[a, b, c]) == before, say(&[a, b, c]));
+
+    // What Windows does with a joined window: heard, not told.
+    unsafe {
+        let _ = ShowWindow(b, SW_MINIMIZE);
+    }
+    settle();
+    check("one that is minimized makes room", whole(&[a, c], place, 0), say(&[a, c]));
+    unsafe {
+        let _ = ShowWindow(b, SW_RESTORE);
+    }
+    settle();
+    check("and has its place again when it is back", say(&[a, b, c]) == before, say(&[a, b, c]));
+    unsafe {
+        let _ = ShowWindow(b, SW_MAXIMIZE);
+    }
+    settle();
+    let held = whole(&[a, c], RECT { ..place }, 0) || say(&[a, c]) == before.split(' ').enumerate().filter(|x| x.0 != 1).map(|x| x.1).collect::<Vec<_>>().join(" ");
+    let full = unsafe { IsZoomed(b).as_bool() };
+    unsafe {
+        let _ = ShowWindow(b, SW_RESTORE);
+    }
+    settle();
+    check("maximized it covers the others, which stay, and it returns to its place", held && full && say(&[a, b, c]) == before, say(&[a, b, c]));
+
+    // The same edge as Windows itself sizes a window, by its keys: heard through the hook.
+    let hook = ui::install_drag_hook(false);
+    let (wide, post) = (frame(a), |m: u32, w: usize| unsafe {
+        let _ = PostMessageW(Some(a), m, WPARAM(w), LPARAM(0));
+    });
+    post(WM_SYSCOMMAND, SC_SIZE as usize);
+    pump_for(120);
+    for _ in 0..12 {
+        post(WM_KEYDOWN, 0x27);
+        pump_for(20);
+    }
+    let live = whole(&[a, b, c], place, 0);
+    post(WM_KEYDOWN, 0x0D);
+    settle();
+    check("sized by Windows, the ones beside it follow, also while it goes on", live && whole(&[a, b, c], place, 0) && frame(a).right > wide.right + 40, format!("while {live}, then {}", say(&[a, b, c])));
+    unsafe {
+        let _ = windows::Win32::UI::Accessibility::UnhookWinEvent(hook);
+    }
+
+    // All of them by one title bar, then one of them away.
+    let r = frame(a);
+    let ours = drag(a, (-80, 40), (r.left + 40, r.top + 60), false, true);
+    settle();
+    let there = RECT { left: place.left - 80, top: place.top + 40, right: place.right - 80, bottom: place.bottom + 40 };
+    check("Ctrl and drag moves all of them", ours && whole(&[a, b, c], there, 0) && near(RECT { left: frame(a).left, ..there }, there), say(&[a, b, c]));
+    let ours = drag(c, (-300, 60), (cx, cy), false, false);
+    settle();
+    check("a plain drag takes one out, and the rest close up", !ours && whole(&[a, b], there, 0) && !t::mates(c).1.contains(&c), say(&[a, b, c]));
+    snap::place(b, RECT { left: work.left, top: work.top, right: work.left + 500, bottom: work.top + 300 });
+    settle();
+    check("one that something else moves is out as well", near(frame(a), there), say(&[a, b]));
+    let _ = (t::take_out(b), t::take_out(c));
+    settle();
+    check("both back in their places", whole(&[a, b, c], there, 0), say(&[a, b, c]));
+
+    // Gaps.
+    snap::set_gap(8);
+    t::gap_changed();
+    settle();
+    let gap = snap::gap_of(a);
+    let mut v = [frame(a), frame(b), frame(c)];
+    v.sort_by_key(|r| r.left);
+    check("the gap is between them", gap > 0 && v[1].left - v[0].right == gap && v[2].left - v[1].right == gap, format!("{gap}: {}", say(&[a, b, c])));
+
+    // Arranged once, with windows that are particular about their size.
+    let wide = open("dummy-wide", (work.left + 90, work.top + 90, 900, 640));
+    let fixed = open("dummy-fixed", (work.left + 90, work.top + 90, 500, 400));
+    let still = frame(fixed);
+    let ok = t::tidy(a);
+    settle();
+    let tidied = [a, b, c, wide];
+    check(
+        "arranged once over the whole screen, with the gap at its edges",
+        ok.is_ok() && whole(&tidied, work, gap) && tidied.iter().map(|h| frame(*h).left).min() == Some(work.left + gap) && near(frame(fixed), still),
+        format!("work {} {} and {}", fmt(work), say(&tidied), fmt(frame(fixed))),
+    );
+    check("a window that keeps its size is not joined", t::mark(fixed, Arrow::Left).is_err(), format!("{:?}", t::mark(fixed, Arrow::Left)));
+    snap::set_gap(0);
+    t::gap_changed();
+    settle();
+    check("without the gap they fill it", whole(&tidied, work, 0), say(&tidied));
+
+    // One that cannot be that small.
+    let _ = t::take_out(wide);
+    settle();
+    let small = open("dummy", (work.left + 300, work.top + 200, 800, 500));
+    let (was, before) = (frame(small), frame(wide));
+    let to = (was.left + 10, (was.top + was.bottom) / 2);
+    drag(wide, (10, 10), to, true, false);
+    settle();
+    check("no room for both: nothing is joined, and nothing lies over the other's place", near(frame(small), was) && t::mates(small).0.is_empty(), format!("{} {} (was {} {})", say(&[small, wide]), if t::mates(wide).0.is_empty() { "alone" } else { "joined" }, fmt(was), fmt(before)));
+
+    // Closed.
+    let mates = t::mates(a).1;
+    unsafe {
+        let _ = PostMessageW(Some(b), WM_CLOSE, WPARAM(0), LPARAM(0));
+    }
+    wait_until(3000, || !unsafe { IsWindow(Some(b)).as_bool() });
+    // The shell hook tells Hull.
+    t::look_soon();
+    settle();
+    let rest: Vec<HWND> = mates.into_iter().filter(|h| *h != b).collect();
+    check("one that closes leaves its room to the others", rest.len() == 2 && whole(&rest, work, 0), say(&rest));
+    let h = rest[0];
+    let _ = t::take_out(h);
+    settle();
+    check("of two, one is out and the other has the place", t::take_out(rest[1]).is_err() && near(frame(rest[1]), work), say(&rest));
+    let _ = t::take_out(h);
+    settle();
+    let both = whole(&rest, work, 0);
+    unsafe {
+        let _ = PostMessageW(Some(rest[1]), WM_CLOSE, WPARAM(0), LPARAM(0));
+    }
+    wait_until(3000, || !unsafe { IsWindow(Some(rest[1])).as_bool() });
+    t::look_soon();
+    settle();
+    check("of two, the one that stays has the whole place, and is joined to nothing", both && near(frame(h), work) && t::take_out(h).is_err(), fmt(frame(h)));
+    t::stop();
+    for mut c in running {
+        let _ = c.kill();
+    }
     finish();
 }
 

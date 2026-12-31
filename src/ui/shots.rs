@@ -1,7 +1,7 @@
 //! `hull --shots <folder> [part]`: opens each of Hull's windows in turn and saves a picture of that window alone, then quits. For
 //! checking the design without capturing the rest of the screen. Layered windows are saved from the picture Hull drew;
 //! the desktop through PrintWindow. `part` takes one part of the tour only: "layout", "control", "edit", "centre", "extras", "search", "clipboard", "shelf", "picker", "settings",
-//! "themes", "dock-corners", "apps", "notes", "corners", "bars", "tips", "view", "keys", "switch", "rest" (no pictures: at rest for a while, to measure). `film <script>` films them instead (see `film`).
+//! "themes", "dock-corners", "apps", "notes", "corners", "bars", "tips", "view", "keys", "switch", "tiling", "rest" (no pictures: at rest for a while, to measure). `film <script>` films them instead (see `film`).
 
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::*;
@@ -53,6 +53,8 @@ enum Win {
     Tip,
     Welcome,
     Look,
+    /// What `tiling` draws over the windows.
+    Tiling,
     Capture,
     CaptureEdit,
     /// The top of the screen as it looks: every Hull window there, where it is, over a plain backdrop.
@@ -1465,6 +1467,11 @@ pub fn step() {
                 "notes" => notes_steps(),
                 "keys" => key_steps(),
                 "switch" => switch_steps(),
+                "tiling" => vec![
+                    step_(&[(Win::Tiling, "tiling-half")], || super::tiling::shot(true)),
+                    step_(&[(Win::Tiling, "tiling-shares")], || super::tiling::shot(false)),
+                    step_(&[], super::tiling::unshot),
+                ],
                 "view" => vec![step_(&[(Win::Overview, "task-view")], super::overview::open), step_(&[], super::overview::close)],
                 "use-clipboard" => vec![step_(&[], super::clipboard::try_out), step_(&[], || {})],
                 "use-settings" => vec![step_(&[], || {
@@ -1505,6 +1512,7 @@ pub fn step() {
                 Win::CaptureEdit => super::capture::shot_window(true),
                 Win::Welcome => with_app(|a| a.welcome.hwnd).unwrap_or_default(),
                 Win::Look => with_app(|a| a.quicklook.hwnd).unwrap_or_default(),
+                Win::Tiling => super::tiling::window(),
                 Win::SceneTop | Win::SceneBottom | Win::Scene => {
                     let wins = with_app(|a| vec![a.taskbar.hwnd, a.peek.hwnd, a.topbar.hwnd, a.island.hwnd, a.osd.hwnd, a.toast.hwnd, a.menu.hwnd, a.notif.panel, a.calendar.hwnd, a.quick.hwnd, a.topbar.flyout_hwnd(), a.ghost.hwnd, a.power.hwnd, a.shelf.hwnd]).unwrap_or_default();
                     save_scene(&wins, win, &out, &name);

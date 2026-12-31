@@ -38,7 +38,7 @@ const CAPTURE: &str = "Capture";
 const HULL: &str = "Hull";
 const POWER: &str = "Power";
 
-pub const COMMANDS: [Command; 151] = [
+pub const COMMANDS: [Command; 159] = [
     cmd(OPEN, "search", "Search", icon::SEARCH, &["Win", "Win+S", "Win+R"]),
     cmd(OPEN, "commands", "Search commands", icon::SEARCH, &[]),
     cmd(OPEN, "control", "Control centre", icon::CONTROLS, &["Win+A"]),
@@ -97,6 +97,14 @@ pub const COMMANDS: [Command; 151] = [
     cmd(WIN, "swap-right", "Trade places with the window on the right", icon::CHEVRON, &[]),
     cmd(WIN, "swap-up", "Trade places with the window above", icon::WINDOW, &[]),
     cmd(WIN, "swap-down", "Trade places with the window below", icon::WINDOW, &[]),
+    cmd(WIN, "mark-left", "Mark the left half for the next app", icon::CHEVRON_LEFT, &[]),
+    cmd(WIN, "mark-right", "Mark the right half for the next app", icon::CHEVRON, &[]),
+    cmd(WIN, "mark-up", "Mark the upper half for the next app", icon::WINDOW, &[]),
+    cmd(WIN, "mark-down", "Mark the lower half for the next app", icon::WINDOW, &[]),
+    cmd(WIN, "take-out", "Take the window out of the joined ones, or put it back", icon::WINDOW, &[]),
+    cmd(WIN, "turn", "Joined windows side by side, or one above the other", icon::WINDOW, &[]),
+    cmd(WIN, "even-out", "Equal shares for joined windows", icon::GRID, &[]),
+    cmd(WIN, "tidy", "Arrange the windows on this screen, once", icon::GRID, &[]),
     cmd(WIN, "window-to-screen-left", "Move the window to the screen on the left", icon::PROJECT, &[]),
     cmd(WIN, "window-to-screen-right", "Move the window to the screen on the right", icon::PROJECT, &[]),
     cmd(WIN, "window-to-screen-up", "Move the window to the screen above", icon::PROJECT, &[]),
@@ -205,10 +213,10 @@ pub const KEY_SETS: [(&str, &str); 2] = [("windows", "Windows"), ("omarchy", "Om
 
 /// Omarchy's keys (its manual's hotkeys, Super being Win), for the commands that differ from Windows' own: `[]` is a
 /// command with no key there. A command that is not listed keeps the keys of its row. What Omarchy has and Hull does not
-/// (tiling, groups, the scratchpad) has no line, and what Windows itself answers (Win+L, Win+Shift+S) is left to it. So are
+/// (groups, the scratchpad) has no line, and what Windows itself answers (Win+L, Win+Shift+S) is left to it. So are
 /// Win+Left, Right, Up and Down, which in Omarchy go to the window that way: they snap as Windows does, and going to a
 /// window by key has no key until it is given one.
-const OMARCHY: [(&str, &[&str]); 110] = [
+const OMARCHY: [(&str, &[&str]); 118] = [
     ("search", &["Win", "Win+Space", "Win+S", "Win+R"]),
     ("commands", &["Win+Alt+Space"]),
     ("control", &["Win+Ctrl+O"]),
@@ -243,6 +251,14 @@ const OMARCHY: [(&str, &[&str]); 110] = [
     ("swap-right", &["Win+Shift+Right"]),
     ("swap-up", &["Win+Shift+Up"]),
     ("swap-down", &["Win+Shift+Down"]),
+    ("mark-left", &["Win+Ctrl+Alt+Left"]),
+    ("mark-right", &["Win+Ctrl+Alt+Right"]),
+    ("mark-up", &["Win+Ctrl+Alt+Up"]),
+    ("mark-down", &["Win+Ctrl+Alt+Down"]),
+    ("take-out", &["Win+T"]),
+    ("turn", &["Win+J"]),
+    ("even-out", &["Win+Shift+J"]),
+    ("tidy", &["Win+Ctrl+J"]),
     ("window-to-screen-left", &["Win+Ctrl+Shift+Left"]),
     ("window-to-screen-right", &["Win+Ctrl+Shift+Right"]),
     ("window-to-screen-up", &["Win+Ctrl+Shift+Up"]),
@@ -353,6 +369,11 @@ pub fn words(id: &str) -> &'static str {
         id if id.starts_with("open-") => "launch start",
         id if id.starts_with("focus-") => "focus select switch move direction neighbour",
         id if id.starts_with("swap-") => "swap exchange switch move tile direction neighbour",
+        id if id.starts_with("mark-") => "tile tiling join split preselect open beside half",
+        "take-out" => "tile tiling float pop unjoin toggle",
+        "turn" => "tile tiling split stack rotate orientation",
+        "even-out" => "tile tiling balance equal same size",
+        "tidy" => "tile tiling arrange all clean up",
         id if id.starts_with("window-to-screen-") => "send monitor display",
         id if resize_of(id).is_some() => "resize size grow shrink bigger smaller width height",
         "maximize-window" => "fill full-width zoom restore",
@@ -484,7 +505,20 @@ pub fn run_on(id: &str, fg: HWND) -> bool {
             sys::arrange::focus(fg, way(c.id));
         }
         "swap-left" | "swap-right" | "swap-up" | "swap-down" => {
-            if let Err(why) = sys::arrange::swap(fg, way(c.id)) {
+            if let Err(why) = super::tiling::swap(fg, way(c.id)) {
+                super::island::hint(icon::WARN, why);
+            }
+        }
+        "mark-left" | "mark-right" | "mark-up" | "mark-down" | "take-out" | "turn" | "even-out" | "tidy" => {
+            use super::tiling;
+            let done = match c.id {
+                "take-out" => tiling::take_out(fg),
+                "turn" => tiling::turn(fg),
+                "even-out" => tiling::even_out(fg),
+                "tidy" => tiling::tidy(fg),
+                _ => tiling::mark(fg, way(c.id)),
+            };
+            if let Err(why) = done {
                 super::island::hint(icon::WARN, why);
             }
         }
@@ -495,7 +529,7 @@ pub fn run_on(id: &str, fg: HWND) -> bool {
         },
         id if resize_of(id).is_some() => {
             let (dw, dh) = resize_of(id).unwrap_or_default();
-            if let Err(why) = sys::arrange::resize(fg, dw, dh) {
+            if let Err(why) = super::tiling::resize(fg, dw, dh) {
                 super::island::hint(icon::WARN, why);
             }
         }
@@ -941,6 +975,7 @@ mod tests {
         assert_eq!(way("swap-left"), sys::snap::Arrow::Left);
         assert_eq!(way("window-to-screen-up"), sys::snap::Arrow::Up);
         assert_eq!(way("focus-down"), sys::snap::Arrow::Down);
+        assert_eq!(way("mark-right"), sys::snap::Arrow::Right);
         assert_eq!(resize_of("window-wider"), Some((100, 0)));
         assert_eq!(resize_of("window-shorter-a-little"), Some((0, -25)));
         assert_eq!(resize_of("window-narrower-a-lot"), Some((-300, 0)));
@@ -972,6 +1007,12 @@ mod tests {
             assert!(b.iter().all(|x| x.0 != parse_chord(k).unwrap()), "{k} is left to Windows");
         }
         assert!(b.contains(&(parse_chord("Win+Alt+Left").unwrap(), "snap-left")) && b.contains(&(parse_chord("Win+Shift+Left").unwrap(), "swap-left")));
+        for (k, id) in [("Win+T", "take-out"), ("Win+J", "turn"), ("Win+Shift+J", "even-out"), ("Win+Ctrl+J", "tidy"), ("Win+Ctrl+Alt+Right", "mark-right")] {
+            assert!(b.contains(&(parse_chord(k).unwrap(), id)), "{k}");
+        }
+        for k in ["Win+Alt+Shift+Left", "Win+Alt+Shift+Right", "Win+Alt+Shift+Up", "Win+Alt+Shift+Down"] {
+            assert!(b.iter().all(|x| x.0 != parse_chord(k).unwrap()), "{k} moves a workspace to another screen in Omarchy");
+        }
         // The user's own sit on top, and what matches the set is not written down.
         assert_eq!(set_keys(&mut c, "calendar", vec![one]), ["desktop-1"]);
         assert!(bindings(&c).contains(&(one, "calendar")));

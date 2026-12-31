@@ -832,7 +832,7 @@ pub fn rows(page: usize, dock: bool, c: &Config, st: &State, pins: &[String]) ->
             v.push(seg("picker_left", "Left click", "On the colour you want. Copy: it is on the clipboard in the preferred format, and nothing opens. Show all: a small window with every format. Enter and Space do the same. With Shift held, the colour is kept and you go on picking; the next click is for all of them.", "color picker dropper click copy window format"));
             v.push(seg("picker_right", "Right click", "On the colour you want. Show all: a small window with every format, to copy any of them. Esc always cancels.", "color picker dropper click window format"));
             v.push(Row::Head("Windows"));
-            v.push(toggle("gaps", "Gaps around snapped windows", "A window that Hull snaps to a half, a quarter or another zone keeps this far from the screen's edges and from the window beside it. Windows that are snapped now move at once.", "gap gaps margin space spacing snap tile tiling windows"));
+            v.push(toggle("gaps", "Gaps around snapped windows", "A window that Hull snaps to a half, a quarter or another zone, or that you joined to another, keeps this far from the screen's edges and from the window beside it. Windows that are snapped or joined now move at once.", "gap gaps margin space spacing snap tile tiling windows"));
             if c.gaps {
                 v.push(seg("gap", "Gap width", "In pixels, at 100% scaling. The settings file takes any number up to 64.", "gap gaps margin space spacing width size pixels snap"));
             }

@@ -96,6 +96,18 @@ pub fn set_gap(gap: i32) {
     }
 }
 
+/// The gap around a window on the screen it is on, in pixels.
+pub fn gap_of(hwnd: HWND) -> i32 {
+    GAP.load(std::sync::atomic::Ordering::Relaxed) * crate::ui::gdi::dpi(hwnd) / 96
+}
+
+/// A window is no longer where it was snapped (it was joined to another: `ui::tiling` places it).
+pub fn forget(hwnd: HWND) {
+    if let Ok(mut s) = SNAPPED.lock() {
+        s.retain(|x| x.0 != hwnd.0 as isize);
+    }
+}
+
 /// Two windows traded places (`arrange::swap`): what is known of where each was snapped goes with the place.
 pub fn traded(a: HWND, b: HWND) {
     if let Ok(mut s) = SNAPPED.lock() {
@@ -140,10 +152,20 @@ pub fn place(hwnd: HWND, target: RECT) {
     }
 }
 
+/// The same without waiting for its program: while a drag goes on, for the windows that come along.
+pub fn place_soon(hwnd: HWND, target: RECT) {
+    unsafe {
+        let mut outer = RECT::default();
+        let _ = GetWindowRect(hwnd, &mut outer);
+        let r = outer_for(target, outer, visible(hwnd));
+        let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+    }
+}
+
 /// Places `hwnd` in `zone` of its monitor, with the gap around it when there is one.
 pub fn snap(hwnd: HWND, zone: Zone) {
     let work = work_area(hwnd);
-    let gap = GAP.load(std::sync::atomic::Ordering::Relaxed) * crate::ui::gdi::dpi(hwnd) / 96;
+    let gap = gap_of(hwnd);
     let target = with_gap(zone_rect(work, zone), work, gap);
     place(hwnd, target);
     if let Ok(mut s) = SNAPPED.lock() {

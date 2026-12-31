@@ -1,8 +1,8 @@
 //! Arranging windows from the keyboard: going to the window that lies a given way, trading places with it, making the
 //! window in front larger or smaller, and taking it to the screen that way.
 //!
-//! Hull's windows are placed, not tiled: each of these changes the window in front (and the one it trades places with) and
-//! leaves every other window where it is. What decides (which window lies that way, where a window ends up) is pure and
+//! A window that is joined to no other is placed, not tiled: each of these changes the window in front (and the one it
+//! trades places with) and leaves every other window where it is. For joined windows, `ui::tiling` comes first. What decides (which window lies that way, where a window ends up) is pure and
 //! tested; the rest asks Windows where the windows are and places them through `snap`.
 
 use windows::Win32::Foundation::{HWND, RECT};
@@ -83,7 +83,7 @@ fn shown() -> Vec<(HWND, RECT)> {
 }
 
 /// The window that lies `dir` of `hwnd` (None: none does).
-fn neighbour(hwnd: HWND, dir: Arrow) -> Option<HWND> {
+pub fn neighbour(hwnd: HWND, dir: Arrow) -> Option<HWND> {
     let all: Vec<(HWND, RECT)> = shown().into_iter().filter(|w| w.0 != hwnd).collect();
     let rects: Vec<RECT> = all.iter().map(|w| w.1).collect();
     toward(snap::visible(hwnd), &rects, dir).map(|i| all[i].0)
@@ -101,16 +101,16 @@ pub fn focus(hwnd: HWND, dir: Arrow) -> bool {
 
 /// Where a window is: filling a screen (its work area), or at a place.
 #[derive(Clone, Copy)]
-enum Place {
+pub enum Place {
     Filled(RECT),
     At(RECT),
 }
 
-fn place_of(h: HWND) -> Place {
+pub fn place_of(h: HWND) -> Place {
     if unsafe { IsZoomed(h).as_bool() } { Place::Filled(snap::work_area(h)) } else { Place::At(snap::visible(h)) }
 }
 
-fn put(h: HWND, p: Place) {
+pub fn put(h: HWND, p: Place) {
     match p {
         Place::Filled(work) => {
             snap::move_to(h, mid(&work));
