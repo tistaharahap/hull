@@ -57,6 +57,12 @@ reduce_motion = false
 glass = 0                # 0..100: how see-through panels and bars are
 wallpaper_colours = false # true: background, text and accent come from the wallpaper
 
+[follow]                 # what else takes the theme's colours (see "Windows and apps follow the theme")
+windows = false          # Windows: light or dark, its accent, every window's title bar and border
+terminal = false         # Windows Terminal: its colours and its row of tabs
+browser = false          # Brave and Chrome: their frame and tabs
+run = ""                 # a command started when the colours change
+
 [dock]
 auto_hide = false
 hide_delay = 500         # ms it stays after the pointer leaves
@@ -242,6 +248,59 @@ whatever the picture. They follow the wallpaper when it changes.
 
 A **backdrop** (Ink, Slate, Midnight, Void, Paper, Snow) changes only the background and foreground. Hull's logo takes
 the theme's corners too.
+
+## Windows and apps follow the theme
+
+Settings > Look > Windows and apps, or `[follow]` in the file. Each is a switch of its own, off as Hull comes, and each
+puts back what was there when it is switched off. `hull --restore` gives everything back at once (the uninstaller runs it).
+
+| Switch | What takes the theme | How |
+|---|---|---|
+| `windows` | Light or dark, Windows' accent, every window's title bar and border | The accent is set as Windows Settings sets it; title bars and borders are asked of the window manager, window by window (`DwmSetWindowAttribute`, Windows 11). Nothing of Windows is patched |
+| `terminal` | Windows Terminal: background, text, cursor, selection, the sixteen colours, the row of tabs | A colour scheme and a theme named Hull in Terminal's `settings.json`, chosen for every profile |
+| `browser` | Brave and Chrome: the frame and the tabs | The policy `BrowserThemeColor`, for your account |
+| `run` | Anything else | A command of yours, started when the colours change |
+
+**Windows.** A light theme makes Windows light, a dark one dark (with "Colours from my wallpaper" Hull goes by Windows
+instead, and leaves that alone). Title bars are the theme's background with its text colour; the window in front has a
+border in the accent, the others a quiet one. An app that draws its own title bar (a browser, Terminal, most Store apps)
+shows the border only; File Explorer's strip behind its tabs follows. Windows works its own lighter and darker shades out
+of the accent, so the accent in Windows' own apps is close to the theme's, not always the same. And Windows has no way
+to colour the background of Settings, File Explorer or menus: they are light or dark, with the accent. A window of a
+program run as administrator keeps the frame it had. What you change in Windows afterwards (dark mode in the control
+centre, an accent in Windows Settings) stays until the theme's colours change. When Hull quits, title bars and borders
+are Windows' again; the accent and light or dark stay until the switch goes off.
+
+**Windows Terminal.** The Store's Terminal, its Preview, and one that was only unpacked. Every profile takes the scheme,
+also one that came with colours of its own (Ubuntu's). What was chosen before, in each place, is remembered and comes
+back, and a copy of the file as it was is kept in `%LOCALAPPDATA%\Hull`. Comments and the order of the file stay as they
+are. A file Hull cannot read as Terminal's is left alone.
+
+**Brave and Chrome.** Chromium takes a colour from outside only as a policy, and two things come with that. Its menu
+says "Managed by your organization" while the policy is there. And Windows lets only an administrator write policies:
+Settings shows **Allow** under the switch, Windows asks you once, and from then on your account may set values in that
+browser's policy key (`HKCU\Software\Policies\BraveSoftware\Brave`, or `Google\Chrome`). Other programs of yours could
+write that browser's policies then too. A browser that runs is told to read its policies again; without the policy it
+shows the theme it had. A colour that is there by somebody else's policy is left alone. Switched off, the colour goes and
+the key stays, so that Windows need not ask again; `hull --restore` removes the key, and what your account may do there
+with it.
+
+**Anything else.** `colours.toml`, beside `hull.toml`, has the colours as they are drawn: the theme's name, light or
+dark, background, foreground, accent, selection, bar and border, and under `[terminal]` the sixteen colours a terminal
+wants, worked out so that each one reads on the background. `run` is started when they change (by `cmd`, unseen, in
+that folder) with the same in its environment: `HULL_THEME`, `HULL_LIGHT`, `HULL_BACKGROUND`, `HULL_FOREGROUND`,
+`HULL_ACCENT`, `HULL_SELECTION`, `HULL_BAR`, `HULL_BORDER`, `HULL_BLACK` to `HULL_BRIGHT_WHITE`, and `HULL_COLOURS`,
+the file. The settings file cannot write a double quote inside a value: put what needs one in a script.
+
+```toml
+[follow]
+windows = true
+terminal = true
+run = "pwsh -NoProfile -File C:\\Users\\me\\theme.ps1"
+```
+
+What Hull changed, and what was there before, is kept in `%LOCALAPPDATA%\Hull\follow`. `hull probe follow` shows it and
+what Windows has now, and changes nothing.
 
 ## Where things go
 
@@ -653,7 +712,7 @@ Win+N (notifications), Win+Z (snap layouts), Win+M (minimise all), Win+1..9 (doc
 
 Other commands: `hull selftest <part>` (see below), `hull probe <part>` (tries one part with no UI: mode, tasks, arrange, selected, apps, search, audio, brightness, status,
 notify, startup, taskbars, tray, update, all), `hull startup` (lists startup apps; `--run` starts them, Shell mode only),
-`hull settings`, `hull stop`, `hull --restore` (brings Explorer's taskbar back if anything went wrong), `hull --shots <folder>` (saves a picture of each
+`hull settings`, `hull stop`, `hull --restore` (brings Explorer's taskbar back if anything went wrong, and gives back everything that follows the theme), `hull --shots <folder>` (saves a picture of each
 window and quits; nothing is taken over). `--shots <folder> use-clipboard`, run twice with `LOCALAPPDATA` naming a folder with `hull-test` in its path, tells whether
 saved clipboard entries come back. `--shots <folder> use-settings` tries the Settings window out, only with
 `APPDATA` pointing at a folder named hull-test.
@@ -678,6 +737,7 @@ saved clipboard entries come back. `--shots <folder> use-settings` tries the Set
 | `hull selftest swipes` | Swipes of three and four fingers, from the moment Hull has understood them: the switcher held open and picked from, Task View, the desktop and back, the desktops; Windows' own actions for them are set aside in Explorer and put back |
 | `hull selftest desktops` | A window of another program is taken to the next desktop and back, and to none that is not there; a desktop is gone to and the keyboard with it; as the app switcher does, a window put on another desktop is listed there and gone to, and has the keyboard, also when it was minimized; a desktop is made and removed. Changes the desktop shown several times, and takes nothing over; needs two desktops |
 | `hull selftest frames` | One frame of the dock, the control centre, search, Settings and a window preview is drawn and handed over within 8.3 ms, the time between two refreshes at 120 Hz (on mains power; battery saver takes the processor down to a part of its speed). Takes nothing over, about 20 s |
+| `hull selftest follow` | What follows the theme, each part for a moment and back: a window of another program takes the theme's title bar when asked and when it opens while that is on, and loses it again; Windows keeps an accent and goes by it, and its colours are afterwards what they were; Windows Terminal's settings take Hull's scheme and are afterwards the same to the letter; asked for as the settings ask, the command is started with the colours, `colours.toml` is written, and switched off nothing is left. `--browser` tries Brave and Chrome too (once they are allowed), `--hold <ms>` keeps each a while to look at. Not while something follows the theme already |
 | `hull selftest commands` | The search palette's commands do what they say, run by name with Enter (not those that would cut the PC off; sleep and shut down up to where Windows would be told) |
 | `hull selftest panels` | With 14 sample notifications: Win+N opens the panel, the wheel scrolls it, Clear all empties it (Windows' real list is not touched); Win+A and Esc open and close the control centre; Settings opens, is listed as an app, and closes |
 
@@ -890,7 +950,7 @@ and the memory they need, about 60 MB in all, is kept from being paged out while
 click after a long while is answered as fast as any other. `hull selftest speed` measures it. Measured idle (15 Dec 2026, nobody at the PC): 5 to 7 million cycles a second, about 0.3% of one core.
 
 A guard process (`hull --guard`, started by Hull, but not as its child: "End process tree" does not reach it) waits for Hull to end. If it did not end cleanly, the guard brings back
-Explorer's taskbar, the work area and the snap settings; after a crash at least a minute in, it starts Hull again once.
+Explorer's taskbar, the work area and the snap settings, and has title bars and borders be Windows' again if they followed the theme; after a crash at least a minute in, it starts Hull again once.
 
 ## What take-over hides, and what replaces it
 
