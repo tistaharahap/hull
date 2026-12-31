@@ -93,6 +93,7 @@ you want them.
 | **Screen corners** | Each corner of the screen can open Task View, search, notifications or anything a swipe can, the moment the pointer reaches it |
 | **Windows across desktops** | <kbd>Win</kbd> <kbd>Ctrl</kbd> <kbd>1</kbd> to <kbd>9</kbd> take the window in front to that desktop, and you with it |
 | **Alt+Tab** | With live previews, and <kbd>Alt</kbd> <kbd>`</kbd> for one app's windows. Type to narrow it, 1 to 9 to go there, <kbd>Delete</kbd> to close one |
+| **App switcher** | As <kbd>Cmd</kbd> <kbd>Tab</kbd> on a Mac: an icon for each app on every desktop. Hold the key, <kbd>Tab</kbd> moves on, let go and you are at the app, on its desktop. <kbd>Win</kbd> <kbd>Tab</kbd> with Omarchy's keys |
 | **Snap layouts** | <kbd>Win</kbd> <kbd>Z</kbd>, or drag a window to the top. With gaps around the windows, if you like |
 | **Windows by key** | Go to the window on the left, right, above or below, swap places with it, make the one in front wider or taller, or send it to the other screen |
 | **Keys as in Omarchy** | A second key set, picked at welcome or in Settings: <kbd>Win</kbd> <kbd>1</kbd> to <kbd>0</kbd> go to a desktop, <kbd>Win</kbd> <kbd>W</kbd> closes, <kbd>Win</kbd> <kbd>Enter</kbd> opens a terminal, <kbd>Win</kbd> <kbd>C</kbd> and <kbd>V</kbd> copy and paste |
