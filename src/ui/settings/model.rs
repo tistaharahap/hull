@@ -259,6 +259,9 @@ pub fn toggle_value(c: &Config, key: &str, sign_in: bool) -> bool {
         "take_osd" => c.take_osd,
         "dock_attention" => c.dock_attention,
         "wallpaper_colours" => c.wallpaper_colours,
+        "follow_windows" => c.follow_windows,
+        "follow_terminal" => c.follow_terminal,
+        "follow_browser" => c.follow_browser,
         "search_everywhere" => c.search_everywhere,
         "gaps" => c.gaps,
         "quick_look" => c.quick_look,
@@ -292,6 +295,9 @@ pub fn flip(c: &mut Config, key: &str) {
         "take_osd" => &mut c.take_osd,
         "dock_attention" => &mut c.dock_attention,
         "wallpaper_colours" => &mut c.wallpaper_colours,
+        "follow_windows" => &mut c.follow_windows,
+        "follow_terminal" => &mut c.follow_terminal,
+        "follow_browser" => &mut c.follow_browser,
         "search_everywhere" => &mut c.search_everywhere,
         "gaps" => &mut c.gaps,
         "quick_look" => &mut c.quick_look,
@@ -460,6 +466,7 @@ pub fn field_value(c: &Config, key: &str) -> String {
         "font" => c.font.clone(),
         "mono_font" => c.mono_font.clone(),
         "weather_place" => c.weather_place.clone(),
+        "follow_run" => c.follow_run.clone(),
         k => config::OPENS.iter().position(|o| o.key == k).map(|i| c.opens[i].clone()).unwrap_or_default(),
     }
 }
@@ -470,6 +477,8 @@ pub fn set_field(c: &mut Config, key: &str, v: &str) -> bool {
     match key {
         "font" => c.font = v.to_string(),
         "mono_font" => c.mono_font = v.to_string(),
+        // The settings file has no way to write a double quote inside one.
+        "follow_run" => c.follow_run = v.replace('"', ""),
         "icon_color" if v.is_empty() => c.icon_color = None,
         "accent" | "background" | "foreground" | "icon_color" => {
             let h = v.trim_start_matches('#');
@@ -537,6 +546,7 @@ pub fn reset(c: &mut Config, what: What) {
         "dock_magnify" => c.dock_magnify = d.dock_magnify,
         "glass" => c.glass = d.glass,
         "weather_place" => (c.weather_place, c.weather_at) = (d.weather_place, d.weather_at),
+        "follow_run" => c.follow_run = d.follow_run,
         "remind" => c.remind = d.remind,
         k if config::OPENS.iter().any(|o| o.key == k) => {
             let v = field_value(&d, k);
@@ -721,7 +731,20 @@ pub fn rows(page: usize, dock: bool, c: &Config, st: &State, pins: &[String]) ->
             Row::Head("Shape and motion"),
             seg("corners", "Corners", "The shape of everything Hull draws. Sharp: squares. Soft: rounded rectangles. Round: pills and circles.", "radius round square sharp"),
             toggle("reduce_motion", "Reduce motion", "Nothing slides or grows; things fade. Also on when Windows' animation effects are off.", "animation animations"),
+            Row::Head("Windows and apps"),
+            toggle("follow_windows", "Windows takes the theme", "Windows goes light or dark with the theme and takes its accent, and every window's title bar and border are in the theme's colours. Off again: Windows is as it was before.", "accent title bar titlebar border dark light mode system colour color follow sync everywhere"),
+            toggle("follow_terminal", "Windows Terminal takes it", "Its colours and its row of tabs. Hull adds a colour scheme and a theme called Hull to Terminal's settings and chooses them. Off again: what you had chosen is back.", "terminal console shell colour color scheme ansi follow sync"),
+            toggle("follow_browser", "Brave and Chrome take it", "Their frame and tabs are made from the background's colour, by a policy for your account. Their menu then says \u{201c}Managed by your organization\u{201d}: that is this policy, and it goes when this is off.", "browser brave chrome chromium colour color tabs follow sync managed policy"),
+            set(Kind::Text("Nothing"), "follow_run", "A command when the colours change", "For anything else. It is started with the colours in its environment (HULL_BACKGROUND, HULL_ACCENT and the rest), and colours.toml beside Hull's settings has them too, with the sixteen a terminal wants. No double quotes in it. Press Enter to keep it.", "command script hook colours colors palette run follow sync"),
             ];
+            // Windows keeps a browser's policies where only an administrator writes: the way in, right under the switch.
+            if c.follow_browser {
+                let locked = crate::sys::browser::locked();
+                if let (false, Some(i)) = (locked.is_empty(), v.iter().position(|r| matches!(r, Row::Set(s) if s.key == "follow_browser"))) {
+                    let names = locked.iter().map(|b| b.name).collect::<Vec<_>>().join(" and ");
+                    v.insert(i + 1, set(Kind::Button("Allow"), "browser_allow", "Windows has to allow it once", format!("A browser's policies are kept where only an administrator writes. Allow has Windows ask you, and then lets your account write {names}'s, so that Hull can set the colour. Other programs of yours could write them then too."), "browser brave chrome policy administrator allow"));
+                }
+            }
             // Glass without Windows' blur: what is missing, right under it.
             if c.glass > 0 && !crate::sys::status::transparency() {
                 if let Some(i) = v.iter().position(|r| matches!(r, Row::Set(s) if s.key == "glass")) {
@@ -976,8 +999,8 @@ pub fn pretty_program(p: &str) -> String {
 mod tests {
     use super::*;
 
-    const SETTINGS: [&str; 84] = [
-        "gaps", "gap", "quick_look", "corner_top_left", "corner_top_right", "corner_bottom_left", "corner_bottom_right",
+    const SETTINGS: [&str; 87] = [
+        "follow_windows", "follow_terminal", "follow_browser", "gaps", "gap", "quick_look", "corner_top_left", "corner_top_right", "corner_bottom_left", "corner_bottom_right",
         "limit_emails", "dock_attention", "wallpaper_colours", "glass", "search_everywhere", "search_web", "fahrenheit", "remind", "island_timer", "island_event", "island_in-use", "island_media", "island_codes", "island_shots", "island_agents",
         "accent", "background", "foreground", "icon_color", "font", "mono_font", "text_size", "clock_24h", "corners", "reduce_motion", "dock_edge", "dock_auto_hide", "dock_delay", "dock_reserve", "dock_style", "dock_align",
         "dock_all_monitors", "dock_windows", "dock_apps", "dock_hide_minimized", "dock_shelf", "dock_shelf_keep", "dock_size", "dock_magnify", "dock_previews", "dock_preview_minimized", "start_button", "tray", "bar_edge", "bar_auto_hide", "bar_delay", "bar_reserve", "bar_style", "bar_size", "bar_all_monitors", "dnd", "note_pos",

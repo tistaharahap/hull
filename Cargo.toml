@@ -101,6 +101,8 @@ windows = { version = "0.101", features = [
     # The target and arguments of an "All apps" shortcut (System.Link.*).
     "Win32_Storage_EnhancedStorage",
     "Win32_Security",
+    # Letting the user write one policy of a browser (its colour), where only an administrator may.
+    "Win32_Security_Authorization",
     "Win32_UI_Accessibility",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Kernel",

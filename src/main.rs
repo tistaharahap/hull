@@ -13,7 +13,8 @@
 //!   --for <seconds>        quit by itself after this long (for tests)
 //! hull probe <part>        try one system part and print what it found (read-only, except `tray`)
 //! hull startup --list      what Hull would start at sign-in in Shell mode
-//! hull --restore           show Explorer's taskbar again (after Hull was killed while it was hidden)
+//! hull --restore           show Explorer's taskbar again (after Hull was killed while it was hidden),
+//!                          and give back what follows the theme: Windows' colours, Terminal, the browser
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -81,10 +82,20 @@ fn main() {
         Some("--guard-for") => sys::guard::detach(&args[1..]),
         Some("--guard") => sys::guard::run(&args[1..]),
         Some("--mind-update") => sys::rollback::mind(&args[1..]),
+        // Started as an administrator by Settings ("Allow"): the user may write the browsers' colour policy from now on.
+        Some("--let-browser-follow") => {
+            if let Err(e) = sys::browser::allow(&args[1..]) {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
         Some("--restore") => {
             sys::appbar::show_explorer_taskbar();
             sys::shell_hide::restore_settings();
             println!("Explorer's taskbar and snap settings shown again");
+            for line in sys::follow::give_back() {
+                println!("{line}");
+            }
         }
         Some(first) if cli::takes(first) => std::process::exit(cli::main(&args)),
         // Started again while it runs (from the Start menu, say): its settings, not a second Hull.

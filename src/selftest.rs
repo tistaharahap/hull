@@ -159,6 +159,14 @@ pub fn run(part: &str, args: &[String]) {
         "glass" => glass(),
         "speed" => speed(),
         "frames" => frames(),
+        // Each part for a moment, on this PC, and back (`--browser`: Brave and Chrome too; `--hold <ms>`: how long a moment is).
+        "follow" => {
+            let hold = args.iter().position(|a| a == "--hold").and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok()).unwrap_or(1500);
+            for (name, ok, detail) in sys::follow::try_out(args.iter().any(|a| a == "--browser"), hold) {
+                check(&name, ok, detail);
+            }
+            finish();
+        }
         "commands" => commands(),
         "dock" => dock(),
         "shelf" => shelf(),
@@ -173,7 +181,7 @@ pub fn run(part: &str, args: &[String]) {
             show_desktop_check(HWND::default());
             finish();
         }
-        _ => println!("hull selftest tray | keys [--edge] | launch | banner | notes | panels | glass | swipes | desktops | dock | shelf | picker | speed | frames | commands"),
+        _ => println!("hull selftest tray | keys [--edge] | launch | banner | notes | panels | glass | swipes | desktops | dock | shelf | picker | speed | frames | commands | follow [--browser]"),
     }
 }
 

@@ -137,7 +137,7 @@ begin
   Dir := ExpandConstant('{app}');
   if CurUninstallStep = usUninstall then begin
     StopHull(Dir);
-    // Whatever a Hull that crashed left hidden.
+    // Whatever a Hull that crashed left hidden, and what followed the theme: Windows' colours, Terminal, the browsers.
     Exec(Dir + '\hull.exe', '--restore', Dir, SW_HIDE, ewWaitUntilTerminated, Code);
     if RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Hull', Run) then
       if Pos(Uppercase(Dir), Uppercase(Run)) > 0 then
