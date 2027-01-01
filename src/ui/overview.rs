@@ -1318,6 +1318,11 @@ fn on_button_up(vi: usize, x: i32, y: i32, middle: bool) {
             if with_app(|a| a.overview.desktops.1).unwrap_or(0) == d {
                 leave(None, true);
             } else {
+                // The keyboard goes to the desktop itself before the view does. Hidden with it, the view would leave it to
+                // the window it was opened over, and Windows goes back to the desktop of a window that gets the keyboard:
+                // an empty desktop has none of its own to take it instead.
+                SHOWING.store(false, Ordering::Relaxed);
+                desktops::to_the_desktop();
                 close();
                 desktops::go(d);
             }
