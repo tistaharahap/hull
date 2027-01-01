@@ -1361,24 +1361,32 @@ pub fn fullscreen() -> bool {
     FULL.with(|f| f.get()).is_some()
 }
 
+/// The screen a window covers as a full-screen app does, if it does.
+fn covered_by(h: HWND) -> Option<RECT> {
+    let class = crate::util::class_name(h);
+    if class == "Progman" || class == "WorkerW" {
+        return None;
+    }
+    // A maximized window is not full-screen, even when it covers the screen because the bars auto-hide. One that went
+    // full screen from maximized may still count as maximized, but has given up its title bar and its frame.
+    let framed = unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & (WS_CAPTION.0 | WS_THICKFRAME.0) != 0;
+    if framed && unsafe { IsZoomed(h).as_bool() } {
+        return None;
+    }
+    let mut r = RECT::default();
+    unsafe {
+        let _ = GetWindowRect(h, &mut r);
+    }
+    let s = gdi::monitor_of(h);
+    (r.left <= s.left && r.top <= s.top && r.right >= s.right && r.bottom >= s.bottom).then_some(s)
+}
+
 /// Hides the bars and the island while a full-screen app (a game, a video) is in front, as Windows' taskbar does.
 pub fn fullscreen_check() {
     let fg = unsafe { GetForegroundWindow() };
     // The screen a full-screen app covers (a game, a video), if one is in front.
-    let full: Option<windows::Win32::Foundation::RECT> = (!fg.is_invalid() && crate::util::window_pid(fg) != std::process::id())
-        .then(|| {
-            let class = crate::util::class_name(fg);
-            // A maximized window is not full-screen, even when it covers the screen because the bars auto-hide.
-            if class == "Progman" || class == "WorkerW" || unsafe { IsZoomed(fg).as_bool() } {
-                return None;
-            }
-            let mut r = windows::Win32::Foundation::RECT::default();
-            unsafe {
-                let _ = GetWindowRect(fg, &mut r);
-            }
-            let s = gdi::monitor_of(fg);
-            (r.left <= s.left && r.top <= s.top && r.right >= s.right && r.bottom >= s.bottom).then_some(s)
-        })
+    let full: Option<RECT> = (!fg.is_invalid() && crate::util::window_pid(fg) != std::process::id())
+        .then(|| covered_by(fg))
         .flatten();
     let key = full.map(|r| (r.left, r.top, r.right, r.bottom));
     if FULL.with(|l| l.replace(key)) == key {
@@ -1394,4 +1402,54 @@ pub fn fullscreen_check() {
     autohide::screen_changed();
     corners::set_fullscreen(full);
     corners::place();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::core::{PCWSTR, w};
+
+    windows::core::link!("user32.dll" "system" fn CreateDesktopW(name: PCWSTR, device: PCWSTR, mode: *const u8, flags: u32, access: u32, security: *const u8) -> *mut u8);
+    windows::core::link!("user32.dll" "system" fn SetThreadDesktop(desk: *mut u8) -> i32);
+    windows::core::link!("user32.dll" "system" fn CloseDesktop(desk: *mut u8) -> i32);
+
+    /// Takes the whole screen the way apps do (Microsoft's own example, GPUI): the frame goes, the maximized mark stays.
+    fn go_full(h: HWND) {
+        let s = gdi::monitor_of(h);
+        unsafe {
+            SetWindowLongW(h, GWL_STYLE, (GetWindowLongW(h, GWL_STYLE) as u32 & !WS_OVERLAPPEDWINDOW.0) as i32);
+            SetWindowPos(h, None, s.left, s.top, s.right - s.left, s.bottom - s.top, SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOZORDER).unwrap();
+        }
+    }
+
+    #[test]
+    fn full_screen_from_maximized_is_full_screen() {
+        // On a desktop that is never shown, which takes a thread without windows.
+        std::thread::spawn(|| unsafe {
+            let desk = CreateDesktopW(w!("hull-test-full"), PCWSTR::null(), std::ptr::null(), 0, 0x1000_0000, std::ptr::null());
+            assert!(!desk.is_null() && SetThreadDesktop(desk) != 0, "no hidden desktop");
+            let window = || CreateWindowExW(Default::default(), w!("STATIC"), w!("full"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 200, 200, 800, 600, None, None, None, None).unwrap();
+
+            let h = window();
+            assert!(covered_by(h).is_none(), "a window");
+            go_full(h);
+            assert_eq!(covered_by(h), Some(gdi::monitor_of(h)), "full screen from a window");
+            DestroyWindow(h).unwrap();
+
+            let h = window();
+            let _ = ShowWindow(h, SW_SHOWMAXIMIZED);
+            // As large as it gets with the bars auto-hidden: over the whole screen, its frame outside.
+            let s = gdi::monitor_of(h);
+            SetWindowPos(h, None, s.left - 8, s.top - 8, s.right - s.left + 16, s.bottom - s.top + 16, SWP_NOACTIVATE | SWP_NOZORDER).unwrap();
+            assert!(IsZoomed(h).as_bool());
+            assert!(covered_by(h).is_none(), "only maximized");
+            go_full(h);
+            assert!(IsZoomed(h).as_bool(), "still marked as maximized");
+            assert_eq!(covered_by(h), Some(s), "full screen from maximized");
+            DestroyWindow(h).unwrap();
+            CloseDesktop(desk);
+        })
+        .join()
+        .unwrap();
+    }
 }
