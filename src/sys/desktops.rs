@@ -238,7 +238,7 @@ fn jump(goal: Goal, make: bool, with: Option<HWND>) -> Result<Option<usize>, Str
 
 /// The keyboard goes to the desktop itself (the shell's window behind all others). Windows only lets the process with the
 /// last input hand it on: an empty mouse event makes Hull that one, as in `tasks::activate`.
-fn to_the_desktop() {
+pub fn to_the_desktop() {
     use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
     use windows::Win32::UI::WindowsAndMessaging::{GetShellWindow, SetForegroundWindow};
     unsafe {
